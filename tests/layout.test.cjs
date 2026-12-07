@@ -57,6 +57,11 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
   assert.match(await page.locator("#annotationCount").textContent(),/7 MASKS/);
   await page.locator("#editMask").click();assert.equal(await page.locator("#maskList select").count(),7);await page.locator("#maskList select").first().selectOption("AND");await page.locator("#maskList select").first().selectOption("ADD");await page.locator("#maskList button").last().click();await page.locator("#maskClose").click();assert.match(await page.locator("#annotationCount").textContent(),/6 MASKS/);
   await page.locator("#zoomIn").click();await page.waitForFunction(()=>document.querySelector("#previewLabel").textContent==="LOCAL DETAIL",{},{timeout:30000});await page.locator("#zoomOut").click();
+  // Delete an individual time marker via Pointer and keyboard, preserving all masks.
+  await page.locator("#tools button").filter({hasText:/^Time marker$/i}).click();await page.mouse.click(pt(.95,.5).x,pt(.95,.5).y);assert.match(await page.locator("#annotationCount").textContent(),/2 MARKERS/);
+  await page.locator("#tools button").filter({hasText:/^Pointer$/i}).click();await page.mouse.click(pt(.95,.5).x,pt(.95,.5).y);assert.match(await page.locator("#annotation").textContent(),/MARKER 2/);await page.keyboard.press("Delete");assert.equal(await page.locator("#annotationCount").textContent(),"1 MARKERS / 6 MASKS");
+  await drag("Rectangle",pt(.7,.2),pt(.85,.4));await page.locator("#tools button").filter({hasText:/^Pointer$/i}).click();await page.mouse.click(pt(.75,.3).x,pt(.75,.3).y);assert.match(await page.locator("#annotation").textContent(),/RECTANGLE/);await page.locator("#clearMarkers").click();assert.equal(await page.locator("#annotationCount").textContent(),"1 MARKERS / 6 MASKS");
+  console.log("DELETE_PASS: single marker via keyboard and single geometry via inspector, other annotations preserved");
   console.log("SELECTION_PASS: all geometries, mask editor, sampled measurement, adaptive zoom");
   const downloading=page.waitForEvent("download");await page.locator("#export").click();const download=await downloading;
   assert.equal(download.suggestedFilename(),"soundspectra-session.json");
