@@ -50,6 +50,10 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
   assert.equal(errors.length,0,errors.join(";"));
   await page.screenshot({path:"layout-audio-1440x900.png"});
   console.log("AUDIO_SMOKE_PASS: import, spectrogram, views, zoom, marker, speed, playback, export");
+  // Sparse PCM fixture: 22 minutes / >100 MiB without allocating a huge buffer.
+  const longDir=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"spectra-long-")),longPath=path.join(longDir,"long-test.wav"),longSamples=sr*22*60,longBytes=longSamples*2,header=Buffer.from(wav.subarray(0,44));
+  header.writeUInt32LE(longBytes+36,4);header.writeUInt32LE(longBytes,40);const fd=fs.openSync(longPath,"w");try{fs.writeSync(fd,header);fs.ftruncateSync(fd,longBytes+44)}finally{fs.closeSync(fd)}
+  try{await page.locator("#audioFile").setInputFiles(longPath);await page.waitForFunction(()=>document.querySelector("#filename").textContent==="long-test.wav"&&document.querySelector("#operation").textContent==="COMPLETE",{},{timeout:60000});assert.ok((await page.locator("#metadata").textContent()).includes("22:00"));assert.ok((await page.locator("#log").textContent()).includes("WAV-SLICED"));assert.equal(errors.length,0,errors.join(";"));console.log("LONG_WAV_PASS: 22 minutes, "+(longBytes/1048576).toFixed(1)+" MiB, file-sliced PCM analysis")}finally{fs.rmSync(longDir,{recursive:true,force:true})}
  }
  await page.close();
 }
