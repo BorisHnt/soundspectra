@@ -104,7 +104,7 @@ async function oauthRoute(req,env,u,origin){
   if(!g)return oauthError("invalid_grant");
   const token=randomHex(32),refresh=randomHex(32);const minted=await env.SESSIONS.getByName(g.sessionId).mintOAuth(await hash(token),await hash(refresh),g.client,g.scope,g.mode);
   if(!minted)return oauthError("invalid_grant");
-  return json({access_token:g.sessionId+"."+token,refresh_token:g.sessionId+"."+refresh,token_type:"Bearer",expires_in:minted,scope:SCOPE});
+  return json({access_token:g.sessionId+"."+token,refresh_token:g.sessionId+"."+refresh,token_type:"Bearer",expires_in:minted.expires_in,scope:minted.scope});
  }
  return null;
 }
