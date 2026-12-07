@@ -1,15 +1,18 @@
 const assert=require("node:assert/strict");const crypto=require("node:crypto");const WebSocket=require("ws");
-const BASE="https://soundspectramcp.boris-hanicotte.workers.dev",RESOURCE=BASE+"/mcp",ORIGIN="https://borishnt.github.io",CLIENT="https://chatgpt.com/oauth/client.json",REDIRECT="https://chatgpt.com/connector_platform_oauth_redirect";
+const BASE="https://soundspectramcp.boris-hanicotte.workers.dev",RESOURCE=BASE+"/mcp",ORIGIN="https://borishnt.github.io",REDIRECT="https://chatgpt.com/connector_platform_oauth_redirect";
 const req=(path,opts={})=>fetch(BASE+path,{...opts,signal:AbortSignal.timeout(20000),redirect:"manual"});
 const post=(path,b,token,origin)=>req(path,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(origin?{Origin:origin}:{})},body:JSON.stringify(b)});
 const rpc=(t,method,params={})=>post("/mcp",{jsonrpc:"2.0",id:1,method,params},t);
 const ver=crypto.randomBytes(48).toString("base64url"),challenge=crypto.createHash("sha256").update(ver).digest("base64url");
-const authParams={client_id:CLIENT,redirect_uri:REDIRECT,response_type:"code",code_challenge:challenge,code_challenge_method:"S256",resource:RESOURCE,scope:"spectra:read",state:crypto.randomBytes(24).toString("hex")};
+let CLIENT;
+const authParams={client_id:"",redirect_uri:REDIRECT,response_type:"code",code_challenge:challenge,code_challenge_method:"S256",resource:RESOURCE,scope:"spectra:read",state:crypto.randomBytes(24).toString("hex")};
 const token=(code,overrides={})=>req("/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code,client_id:CLIENT,redirect_uri:REDIRECT,resource:RESOURCE,code_verifier:ver,...overrides})});
 (async()=>{let pair,socket;try{
  const denied=await rpc(null,"tools/list");assert.equal(denied.status,401);assert.ok(denied.headers.get("www-authenticate").includes("resource_metadata"));
  const prm=await (await req("/.well-known/oauth-protected-resource/mcp")).json();assert.equal(prm.resource,RESOURCE);assert.deepEqual(prm.authorization_servers,[BASE]);
- const meta=await (await req("/.well-known/oauth-authorization-server")).json();assert.equal(meta.issuer,BASE);assert.ok(meta.code_challenge_methods_supported.includes("S256"));assert.ok(meta.client_id_metadata_document_supported);
+ const meta=await (await req("/.well-known/oauth-authorization-server")).json();assert.equal(meta.issuer,BASE);assert.ok(meta.code_challenge_methods_supported.includes("S256"));assert.equal(meta.registration_endpoint,BASE+"/register");
+ const badRegistration=await post("/register",{redirect_uris:["https://example.invalid"],token_endpoint_auth_method:"none"});assert.equal(badRegistration.status,400);
+ const registration=await post("/register",{redirect_uris:[REDIRECT],token_endpoint_auth_method:"none",grant_types:["authorization_code"],response_types:["code"]});assert.equal(registration.status,201);const client=await registration.json();CLIENT=client.client_id;authParams.client_id=CLIENT;assert.ok(/^ss_[a-f0-9]{48}$/.test(CLIENT));
  const badRedirect=await req("/authorize?"+new URLSearchParams({...authParams,redirect_uri:"https://example.invalid"}));assert.equal(badRedirect.status,400);
  const wrongResource=await req("/authorize?"+new URLSearchParams({...authParams,resource:"https://example.invalid/mcp"}));assert.equal(wrongResource.status,302);assert.equal(new URL(wrongResource.headers.get("location")).searchParams.get("error"),"invalid_request");
  const a=await req("/authorize?"+new URLSearchParams(authParams));assert.equal(a.status,200,"Authorization page unavailable; HTTP "+a.status+(a.headers.get("location")?" / "+new URL(a.headers.get("location")).searchParams.get("error"):""));
@@ -29,5 +32,5 @@ const token=(code,overrides={})=>req("/token",{method:"POST",headers:{"Content-T
  const list=await rpc(grant.access_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,5);
  const call=await rpc(grant.access_token,"tools/call",{name:"get_session_info",arguments:{}});assert.equal(call.status,200);assert.deepEqual(JSON.parse((await call.json()).result.content[0].text),{test:true});
  assert.equal((await post("/revoke",{},grant.access_token,ORIGIN)).status,401);assert.equal((await post("/revoke",{},pair.owner_token,ORIGIN)).status,200);assert.equal((await rpc(grant.access_token,"tools/list")).status,401);
- console.log("OAUTH_LIVE_PASS: discovery, pinned callback, consent, PKCE, resource binding, one-use code, live tools and revocation");
+ console.log("OAUTH_LIVE_PASS: discovery, DCR, pinned callback, consent, PKCE, resource binding, one-use code, live tools and revocation");
 }finally{if(socket)socket.terminate();if(pair)await post("/revoke",{},pair.owner_token,ORIGIN).catch(()=>{})}})().catch(e=>{console.error(e.message);process.exitCode=1});
