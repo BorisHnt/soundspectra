@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.3.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.4.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -12,8 +12,9 @@ const tool=(name,description,inputSchema=emptySchema)=>({name,description,inputS
 const tools=[
  tool("get_session_info","Read the explicitly paired SoundSpectra browser session and its current capabilities."),
  tool("get_audio_info","Read decoded audio metadata, not audio bytes. Filenames are not shared."),
- tool("list_annotations","Read up to 100 local time markers; no free-text or audio content."),
- tool("inspect_spectral_region","Summarize a bounded time/frequency region of the existing channel-1 FFT preview. Results are not full-resolution measurements.",{type:"object",properties:{start_s:{type:"number",minimum:0},end_s:{type:"number",exclusiveMinimum:0},frequency_min_hz:{type:"number",minimum:0},frequency_max_hz:{type:"number",exclusiveMinimum:0}},required:["start_s","end_s","frequency_min_hz","frequency_max_hz"],additionalProperties:false}),
+ tool("list_annotations","Read up to 100 local time markers and mask geometry bounds; no free-text or audio content."),
+ tool("inspect_spectral_region","Compute a bounded sampled channel-1 FFT for a requested time/frequency region. Results are not full-resolution measurements.",{type:"object",properties:{start_s:{type:"number",minimum:0},end_s:{type:"number",exclusiveMinimum:0},frequency_min_hz:{type:"number",minimum:0},frequency_max_hz:{type:"number",exclusiveMinimum:0}},required:["start_s","end_s","frequency_min_hz","frequency_max_hz"],additionalProperties:false}),
+ tool("inspect_selection","Compute a bounded sampled channel-1 FFT summary inside the current composite ADD/SUB/AND time-frequency mask, without changing it."),
  tool("get_runtime_metrics","Read measured local FFT status and cache bytes; unavailable CPU/GPU usage is null.")
 ];
 const caps={stage:"paired-read-only",audio:"local-browser",sessionBridge:true,authentication:"temporary-bearer-or-oauth-pkce",oauth:true,tools:tools.map(t=>t.name)};
