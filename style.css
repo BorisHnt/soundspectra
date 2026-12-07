@@ -204,10 +204,10 @@ main{display:grid;grid-template-columns:210px minmax(0,1fr) 300px;gap:14px;flex:
 .fasteners i:nth-child(3){bottom:var(--edge);left:var(--edge)}
 .fasteners i:nth-child(4){bottom:var(--edge);right:var(--edge)}
 .panel{position:relative;box-shadow:inset 0 1px #52615799}
-button:not(#speed):not(.zoom-control button){position:relative;border-color:#536158;box-shadow:0 3px 0 #24312b,0 2px 5px #17231e5c,inset 0 1px 1px #dedfc033,inset 0 -2px 3px #24342b3d}
-button:not(#speed):not(.zoom-control button)::after{content:'';position:absolute;top:2px;left:5px;right:5px;height:1px;background:#637266;pointer-events:none}
-button.active:not(#speed):not(.zoom-control button){border-color:#d6e4bd}
-button.active:not(#speed):not(.zoom-control button)::after{background:#e8edd1}
+button:where(:not(#speed):not(.zoom-control button)){position:relative;border-color:#536158;box-shadow:0 3px 0 #24312b,0 2px 5px #17231e5c,inset 0 1px 1px #dedfc033,inset 0 -2px 3px #24342b3d}
+button:where(:not(#speed):not(.zoom-control button))::after{content:'';position:absolute;top:2px;left:5px;right:5px;height:1px;background:#637266;pointer-events:none}
+button.active:where(:not(#speed):not(.zoom-control button)){border-color:#d6e4bd}
+button.active:where(:not(#speed):not(.zoom-control button))::after{background:#e8edd1}
 button#cancel{border-color:#b66c5a}button#cancel::after{background:#b66c5a}
 #tools button{background:#27332e;border-color:#394741;box-shadow:none}
 #tools button::after{content:none}
@@ -231,7 +231,6 @@ button:disabled.active{color:#15241a}
 .live-diode{width:7px;height:7px;border-radius:50%;background:#39443d;box-shadow:0 0 0 2px #0c1310;flex:none}
 .annotation-id{position:relative;padding-left:23px}
 .annotation-diode{position:absolute;left:10px;top:10px;width:7px;height:4px;background:#39443d;box-shadow:0 0 0 2px #0c1310}
-.annotation-id:has(#annStatus:not(:empty)) .annotation-diode{background:#39443d}
 .annotation-id.has-selection .annotation-diode{background:#68c7bb}
 .status-dot{box-shadow:0 0 0 2px #0c1310}
 .knob{border-color:#69796a}
