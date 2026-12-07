@@ -25,13 +25,13 @@ function bearer(req){return tokenParts(/^Bearer (.+)$/i.exec(req.headers.get("Au
 async function body(req){if(!req.headers.get("Content-Type")?.includes("application/json")||!req.body)throw Error("JSON required");const reader=req.body.getReader(),dec=new TextDecoder();let n=0,s="";while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>MAX_BODY){await reader.cancel();throw Error("Body too large")}s+=dec.decode(value,{stream:true})}return JSON.parse(s+dec.decode())}
 function argsValid(name,a){if(!a||typeof a!=="object"||Array.isArray(a))return false;if(name!=="inspect_spectral_region")return Object.keys(a).length===0;const keys=["start_s","end_s","frequency_min_hz","frequency_max_hz"];return Object.keys(a).length===4&&keys.every(k=>Number.isFinite(a[k]))&&a.start_s>=0&&a.end_s>a.start_s&&a.frequency_min_hz>=0&&a.frequency_max_hz>a.frequency_min_hz}
 
-// Limited session authorization (public ChatGPT CIMD client, PKCE S256).
+// Limited session authorization (public ChatGPT DCR client, PKCE S256).
 const ISSUER="https://soundspectramcp.boris-hanicotte.workers.dev", RESOURCE=ISSUER+"/mcp";
-const CLIENT="https://chatgpt.com/oauth/client.json", REDIRECT="https://chatgpt.com/connector_platform_oauth_redirect";
+const REDIRECT="https://chatgpt.com/connector_platform_oauth_redirect";
 const PRM=ISSUER+"/.well-known/oauth-protected-resource/mcp";
 const challengeHeader={ "WWW-Authenticate": 'Bearer resource_metadata="'+PRM+'", scope="'+SCOPE+'"' };
 const prm={resource:RESOURCE,authorization_servers:[ISSUER],scopes_supported:[SCOPE],bearer_methods_supported:["header"]};
-const asm={issuer:ISSUER,authorization_response_iss_parameter_supported:true,authorization_endpoint:ISSUER+"/authorize",token_endpoint:ISSUER+"/token",client_id_metadata_document_supported:true,token_endpoint_auth_methods_supported:["none"],code_challenge_methods_supported:["S256"],response_types_supported:["code"],grant_types_supported:["authorization_code"],scopes_supported:[SCOPE]};
+const asm={issuer:ISSUER,authorization_response_iss_parameter_supported:true,authorization_endpoint:ISSUER+"/authorize",token_endpoint:ISSUER+"/token",registration_endpoint:ISSUER+"/register",token_endpoint_auth_methods_supported:["none"],code_challenge_methods_supported:["S256"],response_types_supported:["code"],grant_types_supported:["authorization_code"],scopes_supported:[SCOPE]};
 async function sha64(s){return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
 async function form(req){if(!req.headers.get("Content-Type")?.toLowerCase().startsWith("application/x-www-form-urlencoded")||!req.body)throw Error("Invalid form");const reader=req.body.getReader(),dec=new TextDecoder();let n=0,s="";while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>MAX_BODY){await reader.cancel();throw Error("Form too large")}s+=dec.decode(value,{stream:true})}const p=new URLSearchParams(s+dec.decode());if([...p.keys()].some(k=>p.getAll(k).length!==1))throw Error("Duplicate parameter");return p}
 const oauthError=(error,status=400)=>json({error},status);
@@ -41,16 +41,23 @@ async function oauthRoute(req,env,u,origin){
  const p=u.pathname;
  if(req.method==="GET"&&(p==="/.well-known/oauth-protected-resource"||p==="/.well-known/oauth-protected-resource/mcp"))return json(prm);
  if(req.method==="GET"&&p==="/.well-known/oauth-authorization-server")return json(asm);
+ if(p==="/register"&&req.method==="POST"){
+  const rate=await env.PAIR_LIMIT.limit({key:"register:"+(req.headers.get("CF-Connecting-IP")||"unknown")});if(!rate.success)return oauthError("temporarily_unavailable",429);
+  let b;try{b=await body(req)}catch{return oauthError("invalid_client_metadata")}
+  if(!b||!Array.isArray(b.redirect_uris)||b.redirect_uris.length!==1||b.redirect_uris[0]!==REDIRECT||b.token_endpoint_auth_method!=="none"||b.response_types&&!b.response_types.every(v=>v==="code")||b.grant_types&&!b.grant_types.every(v=>v==="authorization_code"||v==="refresh_token")||b.scope&&b.scope!==SCOPE)return oauthError("invalid_client_metadata");
+  const client_id="ss_"+randomHex(24),client_id_issued_at=Math.floor(Date.now()/1000);
+  const meta={client_id,client_id_issued_at,redirect_uris:[REDIRECT],token_endpoint_auth_method:"none",grant_types:["authorization_code"],response_types:["code"],scope:SCOPE,client_name:"SoundSpectra OAuth client"};
+  if(!await env.SESSIONS.getByName("client-"+client_id).registerClient(meta))return oauthError("temporarily_unavailable",503);
+  return json(meta,201);
+ }
  if(p==="/authorize"&&req.method==="GET"){
-  const q=u.searchParams;if(q.get("client_id")!==CLIENT||q.get("redirect_uri")!==REDIRECT)return oauthError("invalid_client");
+  const q=u.searchParams,client=q.get("client_id")||"";if(!/^ss_[a-f0-9]{48}$/.test(client)||q.get("redirect_uri")!==REDIRECT||!await env.SESSIONS.getByName("client-"+client).getClient())return oauthError("invalid_client");
   const state=q.get("state")||"";if(state.length>2048)return oauthError("invalid_request");
   const fail=error=>new Response(null,{status:302,headers:{...base,Location:callback(state,{error})}});
   if([...q.keys()].some(k=>q.getAll(k).length!==1)||q.get("response_type")!=="code"||q.get("code_challenge_method")!=="S256"||!/^[-_A-Za-z0-9]{43}$/.test(q.get("code_challenge")||"")||q.get("resource")!==RESOURCE||q.get("scope")&&q.get("scope")!==SCOPE)return fail("invalid_request");
   const rate=await env.PAIR_LIMIT.limit({key:"oauth:"+ (req.headers.get("CF-Connecting-IP")||"unknown")});if(!rate.success)return fail("temporarily_unavailable");
-  // Only the pinned official client metadata URL can be fetched; no arbitrary URLs or redirects.
-  try{const r=await fetch(CLIENT,{redirect:"error",signal:AbortSignal.timeout(6000)});if(!r.ok||Number(r.headers.get("Content-Length")||0)>16384)return fail("temporarily_unavailable");const m=await r.json();if(m.client_id!==CLIENT||!m.redirect_uris?.includes(REDIRECT)||!m.token_endpoint_auth_methods_supported?.includes("none"))return fail("unauthorized_client")}catch{return fail("temporarily_unavailable")}
   const id=randomHex(16),poll=randomHex(32),codeSecret=await hash("oauth-code:"+poll);
-  const grant={state,challenge:q.get("code_challenge"),resource:RESOURCE,client:CLIENT,redirect:REDIRECT,scope:SCOPE,pollHash:await hash(poll),codeHash:await hash(codeSecret),expires:Date.now()+5*60000,status:"pending"};
+  const grant={state,challenge:q.get("code_challenge"),resource:RESOURCE,client,redirect:REDIRECT,scope:SCOPE,pollHash:await hash(poll),codeHash:await hash(codeSecret),expires:Date.now()+5*60000,status:"pending"};
   if(!await env.SESSIONS.getByName("oauth-"+id).initGrant(grant))return fail("temporarily_unavailable");
   return htmlAuth(id,poll);
  }
@@ -68,7 +75,7 @@ async function oauthRoute(req,env,u,origin){
   if(origin&&origin!==ISSUER)return oauthError("invalid_request",403);
   const rate=await env.MCP_LIMIT.limit({key:"oauth-token:"+(req.headers.get("CF-Connecting-IP")||"unknown")});if(!rate.success)return oauthError("temporarily_unavailable",429);
   let f;try{f=await form(req)}catch{return oauthError("invalid_request")}
-  if(req.headers.has("Authorization")||f.has("client_secret")||f.has("client_assertion")||f.get("client_id")!==CLIENT)return oauthError("invalid_client",401);
+  if(req.headers.has("Authorization")||f.has("client_secret")||f.has("client_assertion")||!/^ss_[a-f0-9]{48}$/.test(f.get("client_id")||""))return oauthError("invalid_client",401);
   if(f.get("grant_type")!=="authorization_code")return oauthError("unsupported_grant_type");
   const code=tokenParts(f.get("code"));const verifier=f.get("code_verifier")||"";
   if(!code||!/^[-._~A-Za-z0-9]{43,128}$/.test(verifier)||f.get("redirect_uri")!==REDIRECT||f.get("resource")!==RESOURCE)return oauthError("invalid_grant");
@@ -87,6 +94,8 @@ export class BrowserSession extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.pending=null}
  async init(ownerHash,clientHash,expires){if(await this.ctx.storage.get("session"))return false;await this.ctx.storage.put("session",{ownerHash,clientHash,expires});await this.ctx.storage.setAlarm(expires);return true}
  async auth(secret,role){const state=await this.ctx.storage.get("session");if(!state||Date.now()>=state.expires)return false;const h=await hash(secret);return role==="owner"?equal(h,state.ownerHash):equal(h,state.clientHash)||equal(h,state.oauthHash)}
+ async registerClient(meta){return this.ctx.storage.transaction(async tx=>{if(await tx.get("client"))return false;await tx.put("client",meta);return true})}
+ async getClient(){return (await this.ctx.storage.get("client"))??null}
  async initGrant(grant){const ok=await this.ctx.storage.transaction(async tx=>{if(await tx.get("grant"))return false;await tx.put("grant",grant);return true});if(ok)await this.ctx.storage.setAlarm(grant.expires);return ok}
  async approveGrant(sessionId){return this.ctx.storage.transaction(async tx=>{const g=await tx.get("grant");if(!g||g.status!=="pending"||g.expires<=Date.now())return false;g.status="approved";g.sessionId=sessionId;await tx.put("grant",g);return true})}
  async pollGrant(pollHash,deny){return this.ctx.storage.transaction(async tx=>{const g=await tx.get("grant");if(!g||g.expires<=Date.now()||!equal(pollHash,g.pollHash)||g.status==="consumed")return null;if(deny&&g.status!=="denied"){g.status="denied";await tx.put("grant",g)}return {status:g.status,state:g.state}})}
