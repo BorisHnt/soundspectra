@@ -1,0 +1,21 @@
+name: MCP live integration
+on:
+  push:
+    paths:
+      - 'apps/mcp/**'
+      - 'tests/mcp-live.test.cjs'
+      - '.github/workflows/mcp-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false ws@8.18.3
+      - run: node tests/mcp-live.test.cjs
