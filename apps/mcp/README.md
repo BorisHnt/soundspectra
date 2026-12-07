@@ -51,7 +51,7 @@ OAuth authorization code is single-use, bound to PKCE S256, the registered clien
 
 - get_session_info — capabilities of active browser session
 - get_audio_info — duration, decoded sample rate, channels and actual FFT parameters
-- list_annotations — up to 100 time markers and mask bounds, AI labels and provenance; no human free text
+- list_annotations — up to 100 time markers and mask bounds, human and AI annotation names and provenance
 - inspect_spectral_region — bounded on-demand sampled FFT statistics; requires start_s, end_s, frequency_min_hz, frequency_max_hz, validates time bounds and Nyquist; sampled peak and mean bin power, not calibrated SPL or integrated band power
 - inspect_selection — measure the current composite time-frequency mask with ADD/SUB/AND geometry, without changing it
 - get_runtime_metrics — current local FFT work and cache bytes; CPU/GPU usage unknown, returned as null
