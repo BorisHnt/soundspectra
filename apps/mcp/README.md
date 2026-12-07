@@ -25,17 +25,17 @@ bearer_token_env_var = "SOUNDSPECTRA_MCP_TOKEN"
 
 Set the environment variable privately before launching Codex (Bash: `read -rs -p 'SoundSpectra token: ' SOUNDSPECTRA_MCP_TOKEN; export SOUNDSPECTRA_MCP_TOKEN; echo`). Do not put the value in config.toml. Re-launch/reconnect when the token expires. ChatGPT can use the separate OAuth pairing flow below. Do not disable auth or put a token in the URL as a workaround.
 
-## ChatGPT plugin (OAuth / CIMD)
+## ChatGPT plugin (OAuth / DCR)
 
-Configure a custom MCP plugin with server URL `https://soundspectramcp.boris-hanicotte.workers.dev/mcp`, OAuth authentication and CIMD (client metadata document), public-client authentication method `none`. No client secret. The official ChatGPT client metadata is pinned to `https://chatgpt.com/oauth/client.json`; exact callback `https://chatgpt.com/connector_platform_oauth_redirect`. RFC 9728 metadata: `/.well-known/oauth-protected-resource/mcp`; RFC 8414 metadata: `/.well-known/oauth-authorization-server`.
+Configure a custom MCP plugin with server URL `https://soundspectramcp.boris-hanicotte.workers.dev/mcp`, OAuth authentication and DCR (dynamic client registration), public-client authentication method `none`. No client secret. The registration endpoint is `/register`, which accepts only the exact ChatGPT callback `https://chatgpt.com/connector_platform_oauth_redirect`. RFC 9728 metadata: `/.well-known/oauth-protected-resource/mcp`; RFC 8414 metadata: `/.well-known/oauth-authorization-server`.
 
 1. Import the intended recording in SoundSpectra, open ASSIST and select ALLOW READ ACCESS.
 2. Start the plugin's OAuth connection in ChatGPT. The Worker authorization page displays a random request code (expires in five minutes).
 3. Copy only that request code into the ChatGPT OAuth section of the SoundSpectra ASSIST dialog. Select AUTHORIZE CHATGPT and approve the explicit confirmation. Approve only a request you initiated yourself.
 4. The authorization page redirects back to ChatGPT automatically. Keep the SoundSpectra tab open.
-5. OFF, DISCONNECT, importing another recording or session expiry revokes both the temporary Bearer and OAuth tokens. Reauthorize for a new session. No refresh token, permanent account link, DCR or OIDC identity claims are implemented.
+5. OFF, DISCONNECT, importing another recording or session expiry revokes both the temporary Bearer and OAuth tokens. Reauthorize for a new session. No refresh token, permanent account link or OIDC identity claims are implemented. The public DCR client identifier remains registered independently of the temporary session.
 
-OAuth authorization code is single-use, bound to PKCE S256, the pinned client, redirect URI, scope `spectra:read` and exact MCP resource. The browser owner capability approves the grant; the client token cannot approve or revoke. The five-minute authorization state is isolated in a Durable Object and deleted by its alarm; tokens are opaque, stored hashed, and expire with the current 20-minute browser session. Only the exact official CIMD URL is fetched, with redirects denied. The public-client method does not cryptographically authenticate ChatGPT itself; approval and PKCE authorize the session. This is a limited experimental OAuth implementation, not a general-purpose identity provider or audited production authorization server.
+OAuth authorization code is single-use, bound to PKCE S256, the registered client, exact redirect URI, scope `spectra:read` and exact MCP resource. The browser owner capability approves the grant; the client token cannot approve or revoke. The five-minute authorization state is isolated in a Durable Object and deleted by its alarm; tokens are opaque, stored hashed, and expire with the current 20-minute browser session. Dynamic registration is rate limited and accepts only the pinned callback and public-client PKCE flow. CIMD was not enabled because the external metadata fetch failed from the Worker. The public-client method does not cryptographically authenticate ChatGPT itself; approval and PKCE authorize the session. This is a limited experimental OAuth implementation, not a general-purpose identity provider or audited production authorization server.
 
 ## Tools
 
@@ -55,7 +55,7 @@ Worker: soundspectramcp. Direct multipart Workers API deployment with main_modul
 
 - tests/mcp-live.test.cjs: live HTTPS/WS relay using a synthetic browser peer, auth, role separation, validation, read-only and revocation.
 - tests/mcp-browser.test.cjs: checked-out console served under the site origin via Playwright interception; real Worker, generated 1 kHz WAV, actual FFT peak, annotation, disconnect.
-- tests/oauth-live.test.cjs: live OAuth discovery, callback/resource validation, approval, PKCE, replay prevention and revocation.
+- tests/oauth-live.test.cjs: live OAuth discovery, dynamic registration, callback/resource validation, approval, PKCE, replay prevention and revocation.
 - tests/layout.test.cjs: console viewport, synthetic audio, playback and export.
 
 Next: validate the native ChatGPT plugin connection, migrate to an established authorization provider if persistent identity is needed, optional ASSIST writes with explicit approval, operation telemetry, full-resolution tiled DSP, Drive. This is an experimental limited-scope gateway, not a production security audit.
