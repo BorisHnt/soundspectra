@@ -73,9 +73,15 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
   for(let i=0;i<5;i++){await wheel("alt",240);await wheel("ctrl",240)}
   assert.ok(await page.locator("#panXWrap").isHidden());assert.ok(await page.locator("#panYWrap").isHidden());assert.deepEqual(await axes(),baseAxes);console.log("AXIS_ZOOM_PASS: independent wheel zoom, both sliders, reset and axes");
   console.log("SELECTION_PASS: all geometries, mask editor, sampled measurement, adaptive zoom");
+  // Rename a marker and a mask locally, without altering geometry or deleting them.
+  await page.locator("#editMask").click();assert.equal(await page.locator("#maskList input").count(),7);
+  await page.locator("#maskList input").first().fill("Arrival marker");await page.locator("#maskList input").first().press("Enter");
+  await page.locator("#maskList input").nth(1).fill("Motor harmonic");await page.locator("#maskList input").nth(1).press("Enter");await page.locator("#maskClose").click();
+  await page.reload({waitUntil:"domcontentloaded"});await page.waitForFunction(()=>document.querySelector("#operation").textContent==="COMPLETE"&&!document.querySelector("#import").disabled,{},{timeout:30000});
+  await page.locator("#editMask").click();assert.equal(await page.locator("#maskList input").first().inputValue(),"Arrival marker");assert.equal(await page.locator("#maskList input").nth(1).inputValue(),"Motor harmonic");await page.locator("#maskClose").click();
   const downloading=page.waitForEvent("download");await page.locator("#export").click();const download=await downloading;
   assert.equal(download.suggestedFilename(),"soundspectra-session.json");
-  const session=JSON.parse(fs.readFileSync(await download.path(),"utf8"));assert.equal(session.annotations.length,1);assert.equal(session.masks.length,6);
+  const session=JSON.parse(fs.readFileSync(await download.path(),"utf8"));assert.equal(session.annotations.length,1);assert.equal(session.masks.length,6);assert.equal(session.annotations[0].label,"Arrival marker");assert.equal(session.masks[0].label,"Motor harmonic");console.log("ANNOTATION_NAMES_PASS: rename markers and masks, cache reload, JSON export");
   assert.equal(errors.length,0,errors.join(";"));
   await page.screenshot({path:"layout-audio-1440x900.png"});
   console.log("AUDIO_SMOKE_PASS: import, spectrogram, views, zoom, marker, speed, playback, export");
