@@ -8,7 +8,7 @@ const cors={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":
 function json(data,status=200,extra={}){return Response.json(data,{status,headers:{...base,...extra}})}
 const SCOPE="spectra:read";
 const emptySchema={type:"object",properties:{},additionalProperties:false};
-const tool=(name,description,inputSchema=emptySchema)=>({name,description,inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},_meta:{securitySchemes:[{type:"oauth2",scopes:[SCOPE]}]}});
+const tool=(name,description,inputSchema=emptySchema)=>({name,description,inputSchema,securitySchemes:[{type:"oauth2",scopes:[SCOPE]}],annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},_meta:{securitySchemes:[{type:"oauth2",scopes:[SCOPE]}]}});
 const tools=[
  tool("get_session_info","Read the explicitly paired SoundSpectra browser session and its current capabilities."),
  tool("get_audio_info","Read decoded audio metadata, not audio bytes. Filenames are not shared."),
