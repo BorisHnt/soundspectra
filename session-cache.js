@@ -1,0 +1,9 @@
+// Origin-local cache; no network or audio upload. One recording per browser profile.
+const DB="soundspectra-local-v1",STORE="session";
+let opening;
+function open(){return opening??=new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();opening=null};resolve(r.result)};r.onerror=()=>{opening=null;reject(r.error)};r.onblocked=()=>{opening=null;reject(Error("Local cache is blocked by another tab"))}})}
+async function action(mode,fn){const db=await open();return new Promise((resolve,reject)=>{const t=db.transaction(STORE,mode),r=fn(t.objectStore(STORE));t.oncomplete=()=>resolve(r.result);t.onabort=()=>reject(t.error||Error("Cache transaction aborted"));t.onerror=()=>reject(t.error)})}
+export async function loadRecording(){const [recording,state]=await Promise.all([action("readonly",s=>s.get("recording")),action("readonly",s=>s.get("state"))]);return recording?.file instanceof Blob?{...recording,state:state?.id===recording.id?state:null}:null}
+export async function saveRecording(id,file){const db=await open();await new Promise((resolve,reject)=>{const t=db.transaction(STORE,"readwrite"),s=t.objectStore(STORE);s.put({id,file,name:file.name,lastModified:file.lastModified},"recording");s.delete("state");t.oncomplete=resolve;t.onabort=()=>reject(t.error||Error("Audio cache write aborted"));t.onerror=()=>reject(t.error)})}
+export async function saveState(id,state){const db=await open();await new Promise((resolve,reject)=>{const t=db.transaction(STORE,"readwrite"),s=t.objectStore(STORE),r=s.get("recording");r.onsuccess=()=>{if(r.result?.id===id)s.put({id,...state},"state")};t.oncomplete=resolve;t.onabort=()=>reject(t.error||Error("State cache write aborted"));t.onerror=()=>reject(t.error)})}
+export async function clearRecording(){await action("readwrite",s=>s.clear())}
