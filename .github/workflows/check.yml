@@ -12,3 +12,6 @@ jobs:
           node-version: '22'
       - run: node --check app.js && node --check dsp-worker.js
       - run: node --test tests/dsp.test.cjs
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/layout.test.cjs
