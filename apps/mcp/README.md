@@ -1,4 +1,4 @@
-# SoundSpectraMCP 0.3.0
+# SoundSpectraMCP 0.4.0
 
 Remote endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/mcp
 Public health endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/health
@@ -41,8 +41,9 @@ OAuth authorization code is single-use, bound to PKCE S256, the registered clien
 
 - get_session_info — capabilities of active browser session
 - get_audio_info — duration, decoded sample rate, channels and actual FFT parameters
-- list_annotations — up to 100 time markers, no user free text
-- inspect_spectral_region — bounded preview statistics; requires start_s, end_s, frequency_min_hz, frequency_max_hz, validates time bounds and Nyquist; sampled peak and mean bin power, not calibrated SPL or integrated band power
+- list_annotations — up to 100 time markers and mask bounds, no user free text
+- inspect_spectral_region — bounded on-demand sampled FFT statistics; requires start_s, end_s, frequency_min_hz, frequency_max_hz, validates time bounds and Nyquist; sampled peak and mean bin power, not calibrated SPL or integrated band power
+- inspect_selection — measure the current composite time-frequency mask with ADD/SUB/AND geometry, without changing it
 - get_runtime_metrics — current local FFT work and cache bytes; CPU/GPU usage unknown, returned as null
 
 Only reading is supported. Single in-flight tool per session, bounded request/response sizes, 12-second browser tool timeout. Pairing is rate limited by IP (5/min); MCP traffic 120/min. Origin allowlist: https://borishnt.github.io. Origin validation is defense in depth, not identity verification. Random independent owner/client secrets, hashed at rest; no reconnect replay.
@@ -58,4 +59,4 @@ Worker: soundspectramcp. Direct multipart Workers API deployment with main_modul
 - tests/oauth-live.test.cjs: live OAuth discovery, dynamic registration, callback/resource validation, approval, PKCE, replay prevention and revocation.
 - tests/layout.test.cjs: console viewport, synthetic audio, playback and export.
 
-Next: validate the native ChatGPT plugin connection, migrate to an established authorization provider if persistent identity is needed, optional ASSIST writes with explicit approval, operation telemetry, full-resolution tiled DSP, Drive. This is an experimental limited-scope gateway, not a production security audit.
+Native ChatGPT connection was exercised with the five original read-only tools. Refresh plugin tool discovery for the sixth tool. Next: migrate to an established authorization provider if persistent identity is needed, optional ASSIST writes with explicit approval, full-resolution tiled DSP, Drive. This is an experimental limited-scope gateway, not a production security audit.
