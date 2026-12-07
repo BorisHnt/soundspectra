@@ -62,6 +62,16 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
   await page.locator("#tools button").filter({hasText:/^Pointer$/i}).click();await page.mouse.click(pt(.95,.5).x,pt(.95,.5).y);assert.match(await page.locator("#annotation").textContent(),/MARKER 2/);await page.keyboard.press("Delete");assert.equal(await page.locator("#annotationCount").textContent(),"1 MARKERS / 6 MASKS");
   await drag("Rectangle",pt(.7,.2),pt(.85,.4));await page.locator("#tools button").filter({hasText:/^Pointer$/i}).click();await page.mouse.click(pt(.75,.3).x,pt(.75,.3).y);assert.match(await page.locator("#annotation").textContent(),/RECTANGLE/);await page.locator("#clearMarkers").click();assert.equal(await page.locator("#annotationCount").textContent(),"1 MARKERS / 6 MASKS");
   console.log("DELETE_PASS: single marker via keyboard and single geometry via inspector, other annotations preserved");
+  const wheel=async(mod,deltaY,x=.5,y=.5)=>{await page.locator("#plot").evaluate((el,p)=>{const r=el.getBoundingClientRect();el.dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,clientX:r.left+r.width*p.x,clientY:r.top+r.height*p.y,deltaY:p.deltaY,ctrlKey:p.mod==="ctrl",altKey:p.mod==="alt"}))},{mod,deltaY,x,y})};
+  const axes=async()=>({x:await page.locator("#axisX").innerText(),y:await page.locator("#axisY").innerText()});
+  const baseAxes=await axes();assert.ok(await page.locator("#panXWrap").isHidden());assert.ok(await page.locator("#panYWrap").isHidden());
+  await page.keyboard.down("ControlLeft");await wheel("ctrl",-240,.7,.5);await page.keyboard.up("ControlLeft");assert.ok(await page.locator("#panXWrap").isVisible());assert.ok(await page.locator("#panYWrap").isHidden());assert.equal((await axes()).y,baseAxes.y);assert.notEqual((await axes()).x,baseAxes.x);
+  await page.waitForFunction(()=>document.querySelector("#previewLabel").textContent==="LOCAL DETAIL",{},{timeout:30000});
+  const xAxes=await axes();await wheel("alt",-240,.5,.75);assert.ok(await page.locator("#panYWrap").isVisible());assert.equal((await axes()).x,xAxes.x);assert.notEqual((await axes()).y,baseAxes.y);
+  await page.locator("#panY").evaluate(el=>{el.value="1";el.dispatchEvent(new Event("input",{bubbles:true}))});const top=await axes();assert.notEqual(top.y,baseAxes.y);assert.equal(top.x,xAxes.x);
+  await page.locator("#panX").evaluate(el=>{el.value="0";el.dispatchEvent(new Event("input",{bubbles:true}))});assert.equal((await axes()).y,top.y);
+  for(let i=0;i<5;i++){await wheel("alt",240);await wheel("ctrl",240)}
+  assert.ok(await page.locator("#panXWrap").isHidden());assert.ok(await page.locator("#panYWrap").isHidden());assert.deepEqual(await axes(),baseAxes);console.log("AXIS_ZOOM_PASS: independent wheel zoom, both sliders, reset and axes");
   console.log("SELECTION_PASS: all geometries, mask editor, sampled measurement, adaptive zoom");
   const downloading=page.waitForEvent("download");await page.locator("#export").click();const download=await downloading;
   assert.equal(download.suggestedFilename(),"soundspectra-session.json");
