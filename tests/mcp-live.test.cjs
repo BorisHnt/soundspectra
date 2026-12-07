@@ -3,21 +3,22 @@ const BASE="https://soundspectramcp.boris-hanicotte.workers.dev",ORIGIN="https:/
 const request=(path,opts={})=>fetch(BASE+path,{...opts,signal:AbortSignal.timeout(20000)});
 const rpc=(token,method,params={},id=1)=>request("/mcp",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({jsonrpc:"2.0",id,method,params})});
 (async()=>{let pair,socket;try{
- const health=await request("/health");assert.equal(health.status,200);assert.equal((await health.json()).version,"0.5.0");
+ const health=await request("/health");assert.equal(health.status,200);assert.equal((await health.json()).version,"0.6.0");
  assert.equal((await rpc(null,"tools/list")).status,401);
  const denied=await request("/pair",{method:"POST",headers:{Origin:"https://example.invalid","Content-Type":"application/json"},body:'{"consent":"read-only-v1"}'});assert.equal(denied.status,403);
  const res=await request("/pair",{method:"POST",headers:{Origin:ORIGIN,"Content-Type":"application/json"},body:'{"consent":"read-only-v1"}'});assert.equal(res.status,201);pair=await res.json();
  assert.notEqual(pair.owner_token,pair.client_token);assert.equal(pair.persistent,false);assert.ok(pair.expires_at-Date.now()<=1200000);
  assert.equal((await rpc(pair.owner_token,"tools/list")).status,401);
  const init=await rpc(pair.client_token,"initialize",{protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"integration-test",version:"1"}});assert.equal(init.status,200);assert.equal((await init.json()).result.serverInfo.name,"SoundSpectraMCP");
- const list=await rpc(pair.client_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,6);
+ const list=await rpc(pair.client_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,8);
  const offline=await rpc(pair.client_token,"tools/call",{name:"get_session_info",arguments:{}});assert.equal((await offline.json()).result.isError,true);
  socket=new WebSocket(BASE.replace("https:","wss:")+"/bridge",["soundspectra-v1","owner."+pair.owner_token],{origin:ORIGIN});
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error("Bridge ready timeout")),10000);socket.on("error",()=>{clearTimeout(timeout);reject(Error("Bridge failed"))});socket.on("message",raw=>{const m=JSON.parse(String(raw));if(m.type==="ready"){clearTimeout(timeout);resolve()}else if(m.type==="tool")socket.send(JSON.stringify({type:"result",id:m.id,ok:true,data:{test:true,tool:m.name}}))})});
  const result=await rpc(pair.client_token,"tools/call",{name:"get_audio_info",arguments:{}});assert.equal(result.status,200);assert.deepEqual(JSON.parse((await result.json()).result.content[0].text),{test:true,tool:"get_audio_info"});
  const invalid=await rpc(pair.client_token,"tools/call",{name:"inspect_spectral_region",arguments:{start_s:5,end_s:1,frequency_min_hz:0,frequency_max_hz:500}});assert.equal((await invalid.json()).error.code,-32602);
  const write=await rpc(pair.client_token,"tools/call",{name:"create_marker",arguments:{}});assert.equal((await write.json()).error.code,-32602);
+ const blocked=await rpc(pair.client_token,"tools/call",{name:"create_marker",arguments:{time_s:1}});assert.equal((await blocked.json()).result.isError,true);
  const bad=await request("/revoke",{method:"POST",headers:{Origin:ORIGIN,Authorization:"Bearer "+pair.client_token}});assert.equal(bad.status,401);
  const rev=await request("/revoke",{method:"POST",headers:{Origin:ORIGIN,Authorization:"Bearer "+pair.owner_token}});assert.equal(rev.status,200);assert.equal((await rpc(pair.client_token,"tools/list")).status,401);
- console.log("MCP_LIVE_PASS: origin, auth, role separation, six tools, offline, WebSocket relay, validation, read-only and revocation");
+ console.log("MCP_LIVE_PASS: origin, auth, role separation, eight read tools, offline, WebSocket relay, validation, read-only and revocation");
 }finally{if(socket)socket.terminate();if(pair)await request("/revoke",{method:"POST",headers:{Origin:ORIGIN,Authorization:"Bearer "+pair.owner_token}}).catch(()=>{})}})().catch(e=>{console.error(e.message);process.exitCode=1});
