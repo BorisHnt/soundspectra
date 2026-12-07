@@ -1,0 +1,5 @@
+const assert=require("node:assert/strict");const vm=require("node:vm");const fs=require("node:fs");const test=require("node:test");
+function run(pcm,n=2048,sampleRate=44100){let done;const sandbox={self:{},postMessage:d=>{if(d.type==="done")done=d;if(d.type==="error")throw Error(d.message)}};vm.runInNewContext(fs.readFileSync("dsp-worker.js","utf8"),sandbox);sandbox.self.onmessage({data:{type:"analyze",id:1,pcm,n,sampleRate}});assert.ok(done);return done;}
+test("bin-aligned sine, Hann-normalized amplitude and frequency",()=>{const n=2048,sr=44100,k=64,pcm=Float32Array.from({length:sr},(_,i)=>.5*Math.sin(2*Math.PI*k*i/n));const d=run(pcm,n,sr);const col=Math.floor(d.cols/2);const spectrum=d.output.slice(col*d.bins,(col+1)*d.bins);assert.equal(spectrum.indexOf(Math.max(...spectrum)),k);assert.ok(Math.abs(spectrum[k]+6.0206)<.02);assert.equal(d.hop,441);});
+test("silence is finite at floor",()=>{const d=run(new Float32Array(4096));assert.ok(d.output.every(v=>v===-120))});
+test("output bounded and hop uses actual rate",()=>{const d=run(new Float32Array(48000*10),2048,48000);assert.equal(d.cols,900);assert.equal(d.hop,480);assert.equal(d.output.length,900*1025)});
