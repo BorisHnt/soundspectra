@@ -24,6 +24,10 @@ REMEMBER LINK opts into a fixed, revocable 30-day authorization. The owner resum
 
 Choose ASSIST for read-only access or AUTO to authorize annotation writes for the currently imported recording. Changing mode revokes the prior pairing. For OAuth clients, request `spectra:read` for ASSIST or `spectra:read spectra:write` for AUTO. A read-only OAuth grant cannot be upgraded by refresh. The AI can add markers, interval/rectangle/ellipse masks, change their labels, marker times or boolean operations, and delete AI-created annotations. Human annotations are protected. The AI can inspect exact geometry and measure a single mask as well as a composite selection. AUTO is permission for interactive MCP calls, not an unattended background agent.
 
+## TRUSTED / private code link (MCP 0.7.0)
+
+Choose ASSIST or AUTO, check TRUSTED / CODE (NO OAUTH), then CREATE PRIVATE LINK. Copy its secret URL into a private ChatGPT custom MCP plugin configured with No authentication. Do not send the URL to a chat or commit it. The URL is a randomly generated 256-bit bearer capability (not a verified ChatGPT identity). The server exposes tool schemas before approval, but blocks every recording/annotation tool until a one-use eight-digit code has been submitted and the browser owner approves the pending request. Codes last two minutes and permit five incorrect attempts. Regenerating a code invalidates any prior request. The private link persists across reloads without OAuth refresh or a periodic expiration. Importing another recording requires explicit confirmation to reuse the link; declining revokes it and imports locally. OFF, DISCONNECT, mode change and SESSION > FORGET RECORDING revoke the link. If offline, revocation is retried when the browser returns. Anyone holding an approved private URL has its granted permissions, so use a private plugin and a trusted browser only. OAuth and temporary Bearer modes remain available.
+
 ## Status
 
 Design based on Penpot V2 refined petrol. No dataset or credentials in this public repository.
