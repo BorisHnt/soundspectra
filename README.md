@@ -28,6 +28,8 @@ Choose ASSIST for read-only access or AUTO to authorize annotation writes for th
 
 Choose ASSIST or AUTO, check TRUSTED / CODE (NO OAUTH), then CREATE PRIVATE LINK. Copy its secret URL into a private ChatGPT custom MCP plugin configured with No authentication. Do not send the URL to a chat or commit it. The URL is a randomly generated 256-bit bearer capability (not a verified ChatGPT identity). The server exposes tool schemas before approval, but blocks every recording/annotation tool until a one-use eight-digit code has been submitted and the browser owner approves the pending request. Codes last two minutes and permit five incorrect attempts. Regenerating a code invalidates any prior request. The private link persists across reloads without OAuth refresh or a periodic expiration. Importing another recording requires explicit confirmation to reuse the link; declining revokes it and imports locally. OFF, DISCONNECT, mode change and SESSION > FORGET RECORDING revoke the link. If offline, revocation is retried when the browser returns. Anyone holding an approved private URL has its granted permissions, so use a private plugin and a trusted browser only. OAuth and temporary Bearer modes remain available.
 
+Both human and AI annotation names are visible to authorized MCP clients in ASSIST and AUTO. Human annotations remain protected against remote modification or deletion.
+
 ## Status
 
 Design based on Penpot V2 refined petrol. No dataset or credentials in this public repository.
