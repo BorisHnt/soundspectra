@@ -3,11 +3,11 @@ const BASE="https://soundspectramcp.boris-hanicotte.workers.dev",ORIGIN="https:/
 const request=(path,opts={})=>fetch(BASE+path,{...opts,signal:AbortSignal.timeout(20000)});
 const rpc=(token,method,params={},id=1)=>request("/mcp",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({jsonrpc:"2.0",id,method,params})});
 (async()=>{let pair,socket;try{
- const health=await request("/health");assert.equal(health.status,200);assert.equal((await health.json()).version,"0.4.0");
+ const health=await request("/health");assert.equal(health.status,200);assert.equal((await health.json()).version,"0.5.0");
  assert.equal((await rpc(null,"tools/list")).status,401);
  const denied=await request("/pair",{method:"POST",headers:{Origin:"https://example.invalid","Content-Type":"application/json"},body:'{"consent":"read-only-v1"}'});assert.equal(denied.status,403);
  const res=await request("/pair",{method:"POST",headers:{Origin:ORIGIN,"Content-Type":"application/json"},body:'{"consent":"read-only-v1"}'});assert.equal(res.status,201);pair=await res.json();
- assert.notEqual(pair.owner_token,pair.client_token);
+ assert.notEqual(pair.owner_token,pair.client_token);assert.equal(pair.persistent,false);assert.ok(pair.expires_at-Date.now()<=1200000);
  assert.equal((await rpc(pair.owner_token,"tools/list")).status,401);
  const init=await rpc(pair.client_token,"initialize",{protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"integration-test",version:"1"}});assert.equal(init.status,200);assert.equal((await init.json()).result.serverInfo.name,"SoundSpectraMCP");
  const list=await rpc(pair.client_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,6);
