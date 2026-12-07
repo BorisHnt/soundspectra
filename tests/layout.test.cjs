@@ -45,14 +45,14 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
   await page.locator("#stop").click();
   assert.ok(await page.locator("audio").evaluate(a=>a.paused));
   const plot=await page.locator("#plot").boundingBox(),pt=(x,y)=>({x:plot.x+plot.width*x,y:plot.y+plot.height*y});
-  const drag=async(name,a,b)=>{await page.getByRole("button",{name,exact:true}).click();await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y,{steps:10});await page.mouse.up()};
+  const drag=async(name,a,b)=>{await page.locator("#tools button").filter({hasText:new RegExp("^"+name+"$","i")}).click();await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y,{steps:10});await page.mouse.up()};
   // Tone at 1000 Hz, select a region containing it.
   await drag("Rectangle",pt(.15,1-1400/(sr/2)),pt(.85,1-600/(sr/2)));
   assert.match(await page.locator("#annotation").textContent(),/RECTANGLE/);
   await page.locator("#measure").click();await page.waitForFunction(()=>document.querySelector("#measureResult").textContent.includes("dBFS"),{},{timeout:20000});
   assert.ok(Math.abs(parseFloat(await page.locator("#measureResult").textContent())-1000)<15);
   await drag("Ellipse",pt(.2,.3),pt(.5,.6));await drag("Interval",pt(.1,.5),pt(.3,.5));await drag("Lasso",pt(.2,.2),pt(.4,.4));
-  await page.getByRole("button",{name:"Polygon",exact:true}).click();for(const p of [pt(.2,.2),pt(.4,.2),pt(.3,.4)])await page.mouse.click(p.x,p.y);await page.keyboard.press("Enter");
+  await page.locator("#tools button").filter({hasText:/^Polygon$/i}).click();for(const p of [pt(.2,.2),pt(.4,.2),pt(.3,.4)])await page.mouse.click(p.x,p.y);await page.keyboard.press("Enter");
   await drag("Brush / mask",pt(.2,.4),pt(.4,.5));await drag("Erase",pt(.25,.45),pt(.3,.5));
   assert.match(await page.locator("#annotationCount").textContent(),/7 MASKS/);
   await page.locator("#editMask").click();assert.equal(await page.locator("#maskList select").count(),7);await page.locator("#maskList select").first().selectOption("AND");await page.locator("#maskList select").first().selectOption("ADD");await page.locator("#maskList button").last().click();await page.locator("#maskClose").click();assert.match(await page.locator("#annotationCount").textContent(),/6 MASKS/);
