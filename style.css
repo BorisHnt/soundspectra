@@ -137,3 +137,58 @@ main{display:grid;grid-template-columns:210px minmax(0,1fr) 300px;gap:14px;flex:
  #annotationCount{margin:calc(8 * var(--u)) 0}
  .meter .segments{max-width:calc(140 * var(--u))}
 }
+
+/* Instrument enclosure: preserve the 1600:1000 Penpot aspect ratio rather than
+   stretching the device to ultrawide windows. The surrounding surface is inert. */
+#console-shell{display:flex;flex-direction:column;gap:14px;min-width:0}
+.spectral-controls,.cursor-row,.fft-control,.mcp-actions,.footer-lamps,.zoom-control{display:flex;align-items:center;gap:8px;min-width:0}
+.spectral-controls,.cursor-row{justify-content:space-between}
+.spectral-controls small,.cursor-row small{white-space:nowrap}
+.fft-control{margin:8px 0}.fft-control #fftValue{flex:1}
+.knob{position:relative;width:40px;height:40px;border-radius:50%;background:#44554b;border:2px solid #728676;box-shadow:0 2px 5px #17231e5c,inset 0 1px 2px #dedfc033;flex:none}
+.knob::after{content:'';position:absolute;top:3px;left:calc(50% - 1px);width:2px;height:35%;background:var(--ink);pointer-events:none}
+.knob select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.knob:focus-within{outline:2px solid var(--cyan)}
+.mcp-status{display:grid;gap:5px}.mcp-status strong{display:flex;align-items:center;gap:7px}.mcp-status>span{font-family:var(--display);font-size:16px}
+.status-dot{width:7px;height:4px;background:#46584b;display:inline-block}
+.mcp-state{color:var(--muted);float:right}
+.mcp-actions button,.annotation-actions button{flex:1;min-width:0}
+.annotation-id{display:grid;gap:3px}.annotation-details{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin:12px 0;color:var(--muted);font-size:11px}.annotation-details dd{margin:0;color:var(--ink)}
+.secondary-actions{margin-top:5px!important}.footer-lamps{justify-content:space-around;border-left:1px solid var(--rim);padding-left:12px}
+#seek{appearance:none;height:5px;background:#172820;border:1px solid #394741;border-radius:1px}#seek::-webkit-slider-thumb{appearance:none;width:7px;height:12px;background:#b9d49e;border-radius:1px}#seek::-moz-range-thumb{width:7px;height:12px;background:#b9d49e;border:0;border-radius:1px}
+.zoom-control{margin-left:auto}.zoom-control button,#speed{background:transparent;box-shadow:none;border:0;padding:4px;color:var(--muted)}.zoom-control output{font-family:var(--display);white-space:nowrap}
+.plot-bezel .plot{background:#102526}.plot::after{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,#52615736 1px,transparent 1px),linear-gradient(to bottom,#52615736 1px,transparent 1px);background-size:12.5% 16.6667%}
+@media(min-width:900px) and (min-height:500px){
+ :root{--u:min(1px,calc((100vw - 24px)/1600),calc((100dvh - 24px)/1000));--gap:calc(14 * var(--u));--pad:calc(16 * var(--u));--fs:clamp(8px,calc(11 * var(--u)),11px);--small:clamp(7px,calc(10 * var(--u)),10px)}
+ body{display:grid;place-items:center;padding:0;gap:0;background:#111817}
+ #console-shell{width:calc(1600 * var(--u));height:calc(1000 * var(--u));padding:calc(16 * var(--u)) calc(18 * var(--u)) calc(18 * var(--u));display:grid;grid-template-rows:calc(88 * var(--u)) minmax(0,1fr) calc(92 * var(--u));gap:var(--gap);background:#111817}
+ .header{grid-template-columns:calc(356 * var(--u)) calc(342 * var(--u)) calc(350 * var(--u)) minmax(0,1fr) calc(103 * var(--u));gap:calc(13 * var(--u));padding-inline:calc(28 * var(--u))}
+ .brand h1{font-size:calc(33 * var(--u))}
+ .header nav button{min-height:calc(35 * var(--u))}
+ .spectral-controls{gap:calc(8 * var(--u))}
+ .spectral-controls .tabs button{min-width:calc(118 * var(--u));padding:calc(8 * var(--u)) calc(10 * var(--u))}
+ .spectral-controls .tabs button:first-child{min-width:calc(140 * var(--u))}
+ .spectral-controls small{margin-right:calc(120 * var(--u));font-family:var(--display);font-size:clamp(9px,calc(15 * var(--u)),15px)}
+ .cursor-row small{font-size:var(--small)}
+ .fft-control{gap:calc(12 * var(--u));margin:calc(8 * var(--u)) 0}
+ .knob{width:calc(40 * var(--u));height:calc(40 * var(--u))}
+ .mcp-status{gap:calc(4 * var(--u));min-height:calc(67 * var(--u))}
+ .mcp-status>span{font-size:clamp(11px,calc(16 * var(--u)),16px)}
+ .mcp-actions{gap:calc(7 * var(--u));margin-top:auto}
+ .mcp-actions button{font-size:var(--small);padding:calc(8 * var(--u)) calc(7 * var(--u));text-align:left}
+ #cancel{align-self:stretch}
+ .annotation-id{min-height:calc(41 * var(--u));padding:calc(5 * var(--u)) calc(10 * var(--u))}
+ #annotation{min-height:0;display:block;font-size:var(--fs)}
+ .annotation-details{gap:calc(8 * var(--u));margin:calc(10 * var(--u)) 0;font-size:var(--small)}
+ .right>.panel:last-child .annotation-actions{margin-top:auto}
+ .right>.panel:last-child .secondary-actions{margin-top:calc(4 * var(--u))!important}
+ .annotation-actions button{padding:calc(6 * var(--u)) 2px}
+ .timeline .transport button{min-width:calc(75 * var(--u))}
+ .timeline .transport #rewind{min-width:calc(36 * var(--u));text-align:center}
+ .timeline .transport #speed,.timeline .transport .zoom-control button{min-width:0}
+ .zoom-control{gap:calc(7 * var(--u))}
+ footer.panel{grid-template-columns:calc(285 * var(--u)) minmax(0,1fr) calc(205 * var(--u)) calc(310 * var(--u));gap:calc(13 * var(--u))}
+ .footer-lamps{padding-left:calc(12 * var(--u));gap:calc(9 * var(--u))}
+ .footer-lamps .lamp i{width:calc(14 * var(--u))}
+}
+@media(max-width:899px),(max-height:499px){#console-shell{width:100%}.spectral-controls{flex-wrap:wrap}.transport{flex-wrap:wrap}.footer-lamps{border:0}}
