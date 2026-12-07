@@ -1,4 +1,4 @@
-# SoundSpectraMCP 0.6.0
+# SoundSpectraMCP 0.7.0
 
 Remote endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/mcp
 Public health endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/health
@@ -12,6 +12,16 @@ Public health endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/heal
 5. Temporary pairing expires after 20 minutes. With REMEMBER LINK enabled before pairing, the owner resume credential and recording identity are retained in IndexedDB and the grant lasts up to 30 days. The browser reconnects after reload or reopening the same cached recording. The raw client bearer is not saved by the site. No tools can access the audio while its browser bridge is offline.
 
 The gateway does not authenticate a model's identity: PAIRED means the browser bridge is online, and CLIENT REQUEST RECEIVED means a token-authorized tool request arrived. No raw audio, filenames, arbitrary filesystem access, Drive access or code execution. Writes are limited to annotations in AUTO. No audio or measurement results are persisted by the Worker; authorized metadata/measurements transit through Cloudflare and the MCP client. Sessions store expiry, mode, scopes, registered client identifier and credential hashes (including spent refresh hashes) in per-session Durable Objects; an alarm closes expired sockets and removes stored state.
+
+## TRUSTED / private code link (without OAuth)
+
+1. Import an audio recording and open ASSIST or AUTO. Check TRUSTED / CODE (NO OAUTH), then CREATE PRIVATE LINK.
+2. Copy the private URL into a new private ChatGPT custom MCP server using **No authentication**. The private endpoint ends in /mcp. Keep it secret; do not paste it in chat, logs, screenshots or source control. The ordinary /mcp endpoint remains authenticated.
+3. Generate an eight-digit one-time code in the SoundSpectra dialog. Give only the code to ChatGPT and ask it to call authenticate.
+4. Confirm the pending request with APPROVE in SoundSpectra. The client can call pairing_status to verify approval and then use the selected read or write tools. Tool schemas are discoverable before approval; all recording and annotation calls are denied.
+5. The same private URL remains valid across reloads and reopening the cached recording, until revoked. New recording imports ask for explicit permission to reuse the same grant. OFF, DISCONNECT, mode change, declining new recording sharing or FORGET RECORDING revoke it. An offline revocation is retried from the browser cache.
+
+This is capability-based authorization, not a cryptographically authenticated ChatGPT account. A random 256-bit private endpoint secret identifies the capability; any holder of the approved URL can exercise it. The eight-digit code is salted and hashed, lasts 120 seconds, has a five-attempt limit, is single-use, and cannot grant access without explicit browser owner approval bound to the pending request. Code generation invalidates previous codes and requests. The private route advertises noauth security metadata and is isolated from bearer/OAuth routes. Trusted links do not expire periodically; the browser locally stores the private URL and owner credential. The Worker stores hashes, permissions and approval state, not audio bytes. Use only a private plugin and trusted browser. Native ChatGPT setup still needs user verification; CI exercises the same HTTP MCP transport directly.
 
 ## Codex / bearer-capable clients
 
