@@ -13,11 +13,11 @@ const validScopes=s=>s==null||typeof s==="string"&&parseScopes(s).every(x=>[SCOP
 const grantedScopes=(requested,mode)=>[SCOPE,...(mode==="auto"&&parseScopes(requested).includes(WRITE_SCOPE)?[WRITE_SCOPE]:[]),...(parseScopes(requested).includes("offline_access")?["offline_access"]:[])].join(" ");
 
 const emptySchema={type:"object",properties:{},additionalProperties:false};
-const tool=(name,description,inputSchema=emptySchema,write=false,destructive=false)=>({name,description,inputSchema,securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}],annotations:{readOnlyHint:!write,destructiveHint:destructive,openWorldHint:false},_meta:{securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}]}});
+const tool=(name,description,inputSchema=emptySchema,write=false,destructive=false)=>({name,description,inputSchema,securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}],annotations:{readOnlyHint:!write,destructiveHint:destructive,openWorldHint:false,idempotentHint:!write||name==="update_annotation"||name==="delete_annotation"},_meta:{securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}]}});
 const tools=[
  tool("get_session_info","Read the explicitly paired SoundSpectra browser session and its current capabilities."),
  tool("get_audio_info","Read decoded audio metadata, not audio bytes. Filenames are not shared."),
- tool("list_annotations","Read up to 100 local time markers and mask geometry bounds; no free-text or audio content."),
+ tool("list_annotations","Read up to 100 time markers and mask bounds, including AI labels and provenance; no raw audio or human free text."),
  tool("inspect_spectral_region","Compute a bounded sampled channel-1 FFT for a requested time/frequency region. Results are not full-resolution measurements.",{type:"object",properties:{start_s:{type:"number",minimum:0},end_s:{type:"number",exclusiveMinimum:0},frequency_min_hz:{type:"number",minimum:0},frequency_max_hz:{type:"number",exclusiveMinimum:0}},required:["start_s","end_s","frequency_min_hz","frequency_max_hz"],additionalProperties:false}),
  tool("inspect_selection","Compute a bounded sampled channel-1 FFT summary inside the current composite ADD/SUB/AND time-frequency mask, without changing it."),
  tool("get_runtime_metrics","Read measured local FFT status and cache bytes; unavailable CPU/GPU usage is null."),
@@ -190,7 +190,7 @@ export default {async fetch(req,env){
   if(!["chatgpt-read-only","chatgpt-auto"].includes(b?.consent)||!/^[a-f0-9]{32}$/.test(b.id||""))return json({error:"Invalid authorization request"},400,cors);
   const mode=await env.SESSIONS.getByName(p.id).ownerMode(p.secret);if(!mode||b.consent!==(mode==="auto"?"chatgpt-auto":"chatgpt-read-only"))return json({error:"Permission mismatch"},403,cors);const ok=await env.SESSIONS.getByName("oauth-"+b.id).approveGrant(p.id,mode);return json({ok},ok?200:409,cors);
  }
- if(path==="/resume"&&req.method==="POST"){if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p||!await env.SESSIONS.getByName(p.id).auth(p.secret,"owner"))return json({error:"Unauthorized"},401,cors);return json({ok:true},200,cors);}
+ if(path==="/resume"&&req.method==="POST"){if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req),mode=p?await env.SESSIONS.getByName(p.id).ownerMode(p.secret):null;if(!mode)return json({error:"Unauthorized"},401,cors);return json({ok:true,mode},200,cors);}
  if(path==="/revoke"&&req.method==="POST"){
   if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p)return json({error:"Unauthorized"},401,cors);
   const ok=await env.SESSIONS.getByName(p.id).revoke(p.secret);return json({ok},ok?200:401,cors);
@@ -199,7 +199,7 @@ export default {async fetch(req,env){
  if(req.method==="GET"&&!bearer(req))return json({error:"Authorization required"},401,challengeHeader);
  if(req.method!=="POST")return new Response(null,{status:405,headers:{...base,Allow:"POST"}});
  const rate=await env.MCP_LIMIT.limit({key:req.headers.get("CF-Connecting-IP")||"unknown"});if(!rate.success)return json({error:"Rate limited"},429);
- const p=bearer(req);if(!p)return json({error:"Temporary pairing token required"},401,challengeHeader);
+ const p=bearer(req);if(!p)return json({error:"Authorization required"},401,challengeHeader);
  const stub=env.SESSIONS.getByName(p.id);const mode=await stub.clientMode(p.secret);if(!mode)return json({error:"Invalid or expired token"},401,{...challengeHeader,"WWW-Authenticate":challengeHeader["WWW-Authenticate"]+", error=\"invalid_token\""});
  let q;try{q=await body(req)}catch{return json({jsonrpc:"2.0",id:null,error:{code:-32700,message:"Invalid JSON or body limit exceeded"}},400)}
  if(!q||Array.isArray(q)||q.jsonrpc!=="2.0"||typeof q.method!=="string"||("id" in q&&typeof q.id!=="string"&&typeof q.id!=="number"))return json({jsonrpc:"2.0",id:null,error:{code:-32600,message:"Invalid Request"}},400);
