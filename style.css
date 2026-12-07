@@ -261,3 +261,17 @@ button:disabled.active{color:#15241a}
 #plot{touch-action:none}#maskDialog{width:min(520px,calc(100vw - 32px));max-height:85dvh;overflow:auto;background:#202b29;color:#e2e0c8;border:1px solid #536158;border-radius:8px;padding:22px;font:13px var(--mono)}#maskDialog::backdrop{background:#0b1411bb}#maskDialog h2{color:var(--green)}#maskDialog p{line-height:1.5;color:var(--muted)}#maskList>div{display:grid;grid-template-columns:1fr 85px 90px;gap:8px;align-items:center;margin:8px 0}#maskList select{background:#101b19;color:var(--green);border:1px solid #435d50;padding:6px}#maskClose{margin-top:12px}#measureResult,#annTime,#annBand{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#measureResult{font-size:var(--small)}
 
 #pairDialog .remember-link{display:flex;align-items:center;gap:8px;color:var(--green)}#pairDialog .remember-link input{width:auto;margin:0;accent-color:#68c7bb}#sessionDialog{width:min(480px,calc(100vw - 32px));max-height:85dvh;overflow:auto;background:#202b29;color:#e2e0c8;border:1px solid #536158;border-radius:8px;padding:22px;font:13px var(--mono)}#sessionDialog::backdrop{background:#0b1411bb}#sessionDialog h2{color:var(--green)}#sessionDialog p{line-height:1.55;color:var(--muted)}#sessionDialog #cacheStatus{color:var(--cyan)}#sessionDialog .pair-buttons{display:flex;gap:8px;flex-wrap:wrap}
+
+/* Independent plot navigation; the enclosure does not grow when zoomed. */
+.plot-bezel.has-pan-x{grid-template-rows:minmax(0,1fr) calc(20 * var(--u,1px)) 15px}
+.plot-bezel.has-pan-y{grid-template-columns:calc(34 * var(--u,1px)) minmax(0,1fr) calc(30 * var(--u,1px)) 17px}
+.axis-pan-x{grid-column:2;grid-row:3;display:flex;align-items:center;gap:8px;min-width:0}
+.axis-pan-y{grid-column:4;grid-row:1;display:flex;flex-direction:column;align-items:center;gap:5px;min-height:0}
+.axis-pan-x[hidden],.axis-pan-y[hidden]{display:none}
+.axis-pan-x input,.axis-pan-y input{appearance:none;accent-color:var(--green);background:#172820;border:1px solid #394741;margin:0;border-radius:2px;min-width:0;min-height:0}
+.axis-pan-x input{flex:1;width:100%;height:8px}
+.axis-pan-y input{appearance:auto;writing-mode:vertical-lr;direction:rtl;flex:1;width:12px;height:100%}
+.axis-pan-x input::-webkit-slider-thumb{appearance:none;width:24px;height:9px;border-radius:2px;background:#b9d49e}
+.axis-pan-x input::-moz-range-thumb{width:24px;height:9px;border:0;border-radius:2px;background:#b9d49e}
+.axis-pan-x output,.axis-pan-y output{font:10px var(--display);color:var(--green);white-space:nowrap}
+.axis-pan-y output{writing-mode:vertical-rl}
