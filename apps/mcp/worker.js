@@ -127,7 +127,7 @@ export class BrowserSession extends DurableObject {
  async trustedOwner(secret,action,requestId){
   const h=await hash(secret),code=action==="generate"?pairingCode():null,salt=code?randomHex(16):null,digest=code?await hash(salt+":"+code):null;
   return this.ctx.storage.transaction(async tx=>{const s=await tx.get("session");if(!s?.trusted||s.expires<=Date.now()||!equal(h,s.ownerHash))return null;
-   if(action==="status")return {approved:s.approved===true,pending:!s.approved&&s.codeExpires>Date.now()?s.codeRequest||null:null,expires_at:s.codeExpires>Date.now()?s.codeExpires:null,mode:s.mode};
+   if(action==="status")return {approved:s.approved===true,pending:!s.approved&&s.codeExpires>Date.now()?s.codeRequest||null:null,expires_at:(s.codeHash||s.codeRequest)&&s.codeExpires>Date.now()?s.codeExpires:null,mode:s.mode};
    if(s.approved)return {error:"Already approved; revoke the link to pair again"};
    if(action==="generate"){s.codeHash=digest;s.codeSalt=salt;s.codeExpires=Date.now()+CODE_TTL;s.codeAttempts=0;s.codeRequest=null;await tx.put("session",s);return {code,expires_at:s.codeExpires}}
    if(action==="approve"||action==="deny"){if(!s.codeRequest||s.codeRequest!==requestId||s.codeExpires<=Date.now())return {error:"No matching pending request"};s.approved=action==="approve";delete s.codeHash;delete s.codeSalt;delete s.codeExpires;delete s.codeAttempts;delete s.codeRequest;await tx.put("session",s);return {approved:s.approved}}
