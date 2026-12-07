@@ -192,3 +192,68 @@ main{display:grid;grid-template-columns:210px minmax(0,1fr) 300px;gap:14px;flex:
  .footer-lamps .lamp i{width:calc(14 * var(--u))}
 }
 @media(max-width:899px),(max-height:499px){#console-shell{width:100%}.spectral-controls{flex-wrap:wrap}.transport{flex-wrap:wrap}.footer-lamps{border:0}}
+
+/* Penpot V2 — mechanical finishing. All four screws use one component,
+   not shadow copies of the top screws. */
+.header::before,.header::after{content:none}
+.fasteners{position:absolute;inset:0;pointer-events:none;z-index:2;--screw:9px;--edge:9px}
+.fasteners i{display:block;position:absolute;width:var(--screw);height:var(--screw);border-radius:50%;background:#36443e;box-shadow:inset 0 1px 1px #52615780,0 1px 1px #17231e50}
+.fasteners i::after{content:'';position:absolute;left:22%;right:22%;top:44.5%;height:11%;min-height:.65px;background:#101714}
+.fasteners i:nth-child(1){top:var(--edge);left:var(--edge)}
+.fasteners i:nth-child(2){top:var(--edge);right:var(--edge)}
+.fasteners i:nth-child(3){bottom:var(--edge);left:var(--edge)}
+.fasteners i:nth-child(4){bottom:var(--edge);right:var(--edge)}
+.panel{position:relative;box-shadow:inset 0 1px #52615799}
+button:not(#speed):not(.zoom-control button){position:relative;border-color:#536158;box-shadow:0 3px 0 #24312b,0 2px 5px #17231e5c,inset 0 1px 1px #dedfc033,inset 0 -2px 3px #24342b3d}
+button:not(#speed):not(.zoom-control button)::after{content:'';position:absolute;top:2px;left:5px;right:5px;height:1px;background:#637266;pointer-events:none}
+button.active:not(#speed):not(.zoom-control button){border-color:#d6e4bd}
+button.active:not(#speed):not(.zoom-control button)::after{background:#e8edd1}
+button#cancel{border-color:#b66c5a}button#cancel::after{background:#b66c5a}
+#tools button{background:#27332e;border-color:#394741;box-shadow:none}
+#tools button::after{content:none}
+#tools button.active{background:#405b51;border-color:#68c7bb;color:#b9d49e}
+#tools button:disabled{opacity:.72}
+button:disabled{opacity:.64;color:#9baa9b}
+button:disabled.active{color:#15241a}
+.lamp i{position:relative;background:#090f0d;border:1px solid #425149;box-shadow:inset 0 1px 1px #101714;display:block}
+.lamp i::after{content:'';position:absolute;inset:25% 18%;border-radius:1px;background:#39443d}
+.lamp.on i{background:#090f0d}
+.lamp.on i::after{background:#b9d49e;box-shadow:0 0 4px #b9d49e44}
+#lamp-READ.on i::after{background:#f49b67;box-shadow:0 0 4px #f49b6744}
+#lamp-GPU.on i::after,#lamp-NET.on i::after{background:#68c7bb;box-shadow:0 0 4px #68c7bb44}
+.crt{position:relative;background:#35413a;box-shadow:0 2px 4px #17231e66,inset 0 1px 1px #dedfc033}
+.crt::before,.crt::after{content:'';position:absolute;left:12%;right:12%;pointer-events:none;z-index:1;border-radius:1px}
+.crt::before{top:9%;height:2%;background:#a2c89b21}
+.crt::after{bottom:9%;height:1%;background:#51b4ac3b}
+.crt canvas{box-shadow:inset 0 1px 4px #080f0d}
+.lcd{background:#101b19;border-color:#435d50}
+.live{display:flex;align-items:center;justify-content:center;gap:6px;border-color:#587360;background:#13231d}
+.live-diode{width:7px;height:7px;border-radius:50%;background:#39443d;box-shadow:0 0 0 2px #0c1310;flex:none}
+.annotation-id{position:relative;padding-left:23px}
+.annotation-diode{position:absolute;left:10px;top:10px;width:7px;height:4px;background:#39443d;box-shadow:0 0 0 2px #0c1310}
+.annotation-id:has(#annStatus:not(:empty)) .annotation-diode{background:#39443d}
+.annotation-id.has-selection .annotation-diode{background:#68c7bb}
+.status-dot{box-shadow:0 0 0 2px #0c1310}
+.knob{border-color:#69796a}
+.knob::after{background:#b9d49e;height:31%;top:12%}
+.axis-db i{border-radius:0;box-shadow:0 0 0 1px #263a30}
+@media(min-width:900px) and (min-height:500px){
+ .fasteners{--screw:calc(9 * var(--u));--edge:calc(9 * var(--u))}
+ .header nav{grid-template-columns:99fr 104fr 98fr;gap:calc(10 * var(--u))}
+ .header nav button::after{left:calc(5 * var(--u));right:calc(5 * var(--u))}
+ .lamp i{width:calc(20 * var(--u));height:calc(11 * var(--u))}
+ .footer-lamps .lamp i{width:calc(13 * var(--u));height:calc(9 * var(--u))}
+ .live{height:calc(34 * var(--u));font-size:clamp(10px,calc(15 * var(--u)),15px)}
+ .live-diode{width:calc(8 * var(--u));height:calc(8 * var(--u))}
+ .annotation-id{padding-left:calc(25 * var(--u))}
+ .annotation-diode{left:calc(12 * var(--u));top:calc(12 * var(--u));width:calc(7 * var(--u));height:calc(4 * var(--u))}
+ .right .tabs button{flex:82 1 0}.right .tabs button:nth-child(2){flex:105 1 0}.right .tabs button:nth-child(3){flex:84 1 0}
+ .mcp-actions button:first-child{flex:126 1 0}.mcp-actions button:last-child{flex:153 1 0}
+ .secondary-actions button:first-child{flex:131 1 0}.secondary-actions button:last-child{flex:148 1 0}
+ .timeline .transport #play{min-width:calc(92 * var(--u))}.timeline .transport #stop{min-width:calc(90 * var(--u))}
+}
+@media(min-width:900px) and (min-height:500px) and (max-height:650px){
+ #tools{gap:calc(4 * var(--u));margin-bottom:calc(10 * var(--u))}
+ .display-settings{gap:calc(4 * var(--u));margin:calc(7 * var(--u)) 0}
+ .annotation-details{gap:calc(5 * var(--u));margin:calc(7 * var(--u)) 0}
+}
