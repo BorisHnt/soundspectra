@@ -275,3 +275,16 @@ button:disabled.active{color:#15241a}
 .axis-pan-x input::-moz-range-thumb{width:24px;height:9px;border:0;border-radius:2px;background:#b9d49e}
 .axis-pan-x output,.axis-pan-y output{font:10px var(--display);color:var(--green);white-space:nowrap}
 .axis-pan-y output{writing-mode:vertical-rl}
+
+/* Editable annotation names: keep the original inspector compact. */
+.annotation-name,.mask-name-group input{box-sizing:border-box;width:100%;min-width:0;background:#101b19;color:var(--ink);border:1px solid #435d50;border-radius:2px;font:inherit;padding:5px 7px;outline:none}
+.annotation-name{font-size:var(--small,11px);color:var(--green)}
+.annotation-name:focus,.mask-name-group input:focus{border-color:var(--cyan)}
+.annotation-name:disabled{opacity:.45}
+.annotation-name::placeholder,.mask-name-group input::placeholder{color:var(--muted);opacity:.8}
+#annotation{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.annotation-id{min-width:0}
+#maskList>div{grid-template-columns:minmax(0,1fr) 85px 90px}
+.mask-name-group{display:grid;gap:4px;min-width:0}
+.mask-name-group small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:500px){#maskList>div{grid-template-columns:minmax(0,1fr) 63px 69px;gap:5px}#maskList button{padding:5px}}
