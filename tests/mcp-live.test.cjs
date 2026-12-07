@@ -10,7 +10,7 @@ const rpc=(token,method,params={},id=1)=>request("/mcp",{method:"POST",headers:{
  assert.notEqual(pair.owner_token,pair.client_token);
  assert.equal((await rpc(pair.owner_token,"tools/list")).status,401);
  const init=await rpc(pair.client_token,"initialize",{protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"integration-test",version:"1"}});assert.equal(init.status,200);assert.equal((await init.json()).result.serverInfo.name,"SoundSpectraMCP");
- const list=await rpc(pair.client_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,5);
+ const list=await rpc(pair.client_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,6);
  const offline=await rpc(pair.client_token,"tools/call",{name:"get_session_info",arguments:{}});assert.equal((await offline.json()).result.isError,true);
  socket=new WebSocket(BASE.replace("https:","wss:")+"/bridge",["soundspectra-v1","owner."+pair.owner_token],{origin:ORIGIN});
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error("Bridge ready timeout")),10000);socket.on("error",()=>{clearTimeout(timeout);reject(Error("Bridge failed"))});socket.on("message",raw=>{const m=JSON.parse(String(raw));if(m.type==="ready"){clearTimeout(timeout);resolve()}else if(m.type==="tool")socket.send(JSON.stringify({type:"result",id:m.id,ok:true,data:{test:true,tool:m.name}}))})});
@@ -19,5 +19,5 @@ const rpc=(token,method,params={},id=1)=>request("/mcp",{method:"POST",headers:{
  const write=await rpc(pair.client_token,"tools/call",{name:"create_marker",arguments:{}});assert.equal((await write.json()).error.code,-32602);
  const bad=await request("/revoke",{method:"POST",headers:{Origin:ORIGIN,Authorization:"Bearer "+pair.client_token}});assert.equal(bad.status,401);
  const rev=await request("/revoke",{method:"POST",headers:{Origin:ORIGIN,Authorization:"Bearer "+pair.owner_token}});assert.equal(rev.status,200);assert.equal((await rpc(pair.client_token,"tools/list")).status,401);
- console.log("MCP_LIVE_PASS: origin, auth, role separation, five tools, offline, WebSocket relay, validation, read-only and revocation");
+ console.log("MCP_LIVE_PASS: origin, auth, role separation, six tools, offline, WebSocket relay, validation, read-only and revocation");
 }finally{if(socket)socket.terminate();if(pair)await request("/revoke",{method:"POST",headers:{Origin:ORIGIN,Authorization:"Bearer "+pair.owner_token}}).catch(()=>{})}})().catch(e=>{console.error(e.message);process.exitCode=1});
