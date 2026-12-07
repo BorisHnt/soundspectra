@@ -4,6 +4,7 @@ on:
     paths:
       - 'apps/mcp/**'
       - 'tests/mcp-live.test.cjs'
+      - 'tests/mcp-browser.test.cjs'
       - '.github/workflows/mcp-live.yml'
   workflow_dispatch:
 permissions:
@@ -11,11 +12,14 @@ permissions:
 jobs:
   integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false ws@8.18.3
+      - run: npm install --no-save --package-lock=false ws@8.18.3 playwright@1.51.1
       - run: node tests/mcp-live.test.cjs
+
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/mcp-browser.test.cjs
