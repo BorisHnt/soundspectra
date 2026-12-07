@@ -288,3 +288,14 @@ button:disabled.active{color:#15241a}
 .mask-name-group{display:grid;gap:4px;min-width:0}
 .mask-name-group small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:500px){#maskList>div{grid-template-columns:minmax(0,1fr) 63px 69px;gap:5px}#maskList button{padding:5px}}
+
+/* Annotation readout: two explicit rows; never shrink the LCD below its content. */
+.right>.panel:last-child>.annotation-id{flex:0 0 auto;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:4px 8px;padding-block:6px}
+#annotation{grid-column:1;grid-row:1;min-width:0;min-height:0;display:block;line-height:1.2}
+#annotationCount{grid-column:2;grid-row:1;display:block;margin:0;line-height:1.2;white-space:nowrap;justify-self:end}
+#annotationName{grid-column:1 / -1;grid-row:2;min-height:0;line-height:1.2;margin:0;padding:4px 6px}
+.right>.panel:last-child>.annotation-details,.right>.panel:last-child>.annotation-actions,.right>.panel:last-child>h2{flex-shrink:0}
+@media(min-width:900px) and (min-height:500px){
+ .right>.panel:last-child>.annotation-id{gap:calc(4 * var(--u)) calc(6 * var(--u));padding-block:calc(6 * var(--u))}
+ #annotationName{padding:calc(4 * var(--u)) calc(6 * var(--u))}
+}
