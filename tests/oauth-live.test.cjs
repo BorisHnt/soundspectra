@@ -29,7 +29,7 @@ const token=(code,overrides={})=>req("/token",{method:"POST",headers:{"Content-T
  assert.equal((await token(code,{resource:"https://example.invalid/mcp"})).status,400);
  const exchange=await token(code);assert.equal(exchange.status,200);const grant=await exchange.json();assert.equal(grant.scope,"spectra:read");assert.ok(grant.expires_in>0&&grant.expires_in<=1200);
  assert.equal((await token(code)).status,400,"Authorization code must be single-use");
- const list=await rpc(grant.access_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,5);
+ const list=await rpc(grant.access_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,6);
  const call=await rpc(grant.access_token,"tools/call",{name:"get_session_info",arguments:{}});assert.equal(call.status,200);assert.deepEqual(JSON.parse((await call.json()).result.content[0].text),{test:true});
  assert.equal((await post("/revoke",{},grant.access_token,ORIGIN)).status,401);assert.equal((await post("/revoke",{},pair.owner_token,ORIGIN)).status,200);assert.equal((await rpc(grant.access_token,"tools/list")).status,401);
  console.log("OAUTH_LIVE_PASS: discovery, DCR, pinned callback, consent, PKCE, resource binding, one-use code, live tools and revocation");
