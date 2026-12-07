@@ -5,6 +5,7 @@ on:
       - 'apps/mcp/**'
       - 'tests/mcp-live.test.cjs'
       - 'tests/mcp-browser.test.cjs'
+      - 'tests/oauth-live.test.cjs'
       - '.github/workflows/mcp-live.yml'
   workflow_dispatch:
 permissions:
@@ -23,3 +24,5 @@ jobs:
 
       - run: npx playwright install --with-deps chromium
       - run: node tests/mcp-browser.test.cjs
+
+      - run: node tests/oauth-live.test.cjs
