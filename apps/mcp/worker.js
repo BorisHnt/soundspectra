@@ -1,13 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.2.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.3.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
 const cors={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type, MCP-Protocol-Version","Vary":"Origin"};
 function json(data,status=200,extra={}){return Response.json(data,{status,headers:{...base,...extra}})}
+const SCOPE="spectra:read";
 const emptySchema={type:"object",properties:{},additionalProperties:false};
-const tool=(name,description,inputSchema=emptySchema)=>({name,description,inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}});
+const tool=(name,description,inputSchema=emptySchema)=>({name,description,inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},_meta:{securitySchemes:[{type:"oauth2",scopes:[SCOPE]}]}});
 const tools=[
  tool("get_session_info","Read the explicitly paired SoundSpectra browser session and its current capabilities."),
  tool("get_audio_info","Read decoded audio metadata, not audio bytes. Filenames are not shared."),
@@ -15,7 +16,7 @@ const tools=[
  tool("inspect_spectral_region","Summarize a bounded time/frequency region of the existing channel-1 FFT preview. Results are not full-resolution measurements.",{type:"object",properties:{start_s:{type:"number",minimum:0},end_s:{type:"number",exclusiveMinimum:0},frequency_min_hz:{type:"number",minimum:0},frequency_max_hz:{type:"number",exclusiveMinimum:0}},required:["start_s","end_s","frequency_min_hz","frequency_max_hz"],additionalProperties:false}),
  tool("get_runtime_metrics","Read measured local FFT status and cache bytes; unavailable CPU/GPU usage is null.")
 ];
-const caps={stage:"paired-read-only",audio:"local-browser",sessionBridge:true,authentication:"temporary-bearer",oauth:false,tools:tools.map(t=>t.name)};
+const caps={stage:"paired-read-only",audio:"local-browser",sessionBridge:true,authentication:"temporary-bearer-or-oauth-pkce",oauth:true,tools:tools.map(t=>t.name)};
 function randomHex(n){return Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,"0")).join("")}
 async function hash(s){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,"0")).join("")}
 function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0}
@@ -23,12 +24,74 @@ function tokenParts(s){const m=/^([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(s||"");re
 function bearer(req){return tokenParts(/^Bearer (.+)$/i.exec(req.headers.get("Authorization")||"")?.[1])}
 async function body(req){if(!req.headers.get("Content-Type")?.includes("application/json")||!req.body)throw Error("JSON required");const reader=req.body.getReader(),dec=new TextDecoder();let n=0,s="";while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>MAX_BODY){await reader.cancel();throw Error("Body too large")}s+=dec.decode(value,{stream:true})}return JSON.parse(s+dec.decode())}
 function argsValid(name,a){if(!a||typeof a!=="object"||Array.isArray(a))return false;if(name!=="inspect_spectral_region")return Object.keys(a).length===0;const keys=["start_s","end_s","frequency_min_hz","frequency_max_hz"];return Object.keys(a).length===4&&keys.every(k=>Number.isFinite(a[k]))&&a.start_s>=0&&a.end_s>a.start_s&&a.frequency_min_hz>=0&&a.frequency_max_hz>a.frequency_min_hz}
+
+// Limited session authorization (public ChatGPT CIMD client, PKCE S256).
+const ISSUER="https://soundspectramcp.boris-hanicotte.workers.dev", RESOURCE=ISSUER+"/mcp";
+const CLIENT="https://chatgpt.com/oauth/client.json", REDIRECT="https://chatgpt.com/connector_platform_oauth_redirect";
+const PRM=ISSUER+"/.well-known/oauth-protected-resource/mcp";
+const challengeHeader={ "WWW-Authenticate": 'Bearer resource_metadata="'+PRM+'", scope="'+SCOPE+'"' };
+const prm={resource:RESOURCE,authorization_servers:[ISSUER],scopes_supported:[SCOPE],bearer_methods_supported:["header"]};
+const asm={issuer:ISSUER,authorization_response_iss_parameter_supported:true,authorization_endpoint:ISSUER+"/authorize",token_endpoint:ISSUER+"/token",client_id_metadata_document_supported:true,token_endpoint_auth_methods_supported:["none"],code_challenge_methods_supported:["S256"],response_types_supported:["code"],grant_types_supported:["authorization_code"],scopes_supported:[SCOPE]};
+async function sha64(s){return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+async function form(req){if(!req.headers.get("Content-Type")?.toLowerCase().startsWith("application/x-www-form-urlencoded")||!req.body)throw Error("Invalid form");const reader=req.body.getReader(),dec=new TextDecoder();let n=0,s="";while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>MAX_BODY){await reader.cancel();throw Error("Form too large")}s+=dec.decode(value,{stream:true})}const p=new URLSearchParams(s+dec.decode());if([...p.keys()].some(k=>p.getAll(k).length!==1))throw Error("Duplicate parameter");return p}
+const oauthError=(error,status=400)=>json({error},status);
+function callback(state,fields){const url=new URL(REDIRECT);url.searchParams.set("iss",ISSUER);if(state)url.searchParams.set("state",state);for(const [k,v] of Object.entries(fields))url.searchParams.set(k,v);return url.href}
+function htmlAuth(id,poll){const nonce=randomHex(16);return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SoundSpectra authorization</title><style nonce="${nonce}">body{background:#111817;color:#e2e0c8;font:15px monospace;max-width:620px;margin:8vh auto;padding:24px}main{background:#202b29;border:1px solid #394741;border-radius:8px;padding:24px}h1{font-size:21px;color:#b9d49e}p{line-height:1.55}input{width:100%;box-sizing:border-box;padding:12px;background:#101b19;border:1px solid #435d50;color:#b9d49e;font:15px monospace}button,a{color:#b9d49e}button{padding:10px;background:#34413c;border:1px solid #536158;border-radius:4px;cursor:pointer}#status{color:#68c7bb}</style><main><h1>SOUNDSPECTRA / CHATGPT LINK</h1><p>Authorize only a request you initiated in ChatGPT. Open your existing SoundSpectra tab, choose ASSIST and start or reuse a read-only session. Copy this request code into the ChatGPT authorization field and approve it there.</p><input id="code" readonly value="${id}" aria-label="Authorization request code"><p><button id="copy">COPY REQUEST CODE</button> <a href="https://borishnt.github.io/soundspectra/" target="_blank" rel="noopener noreferrer">OPEN SOUNDSPECTRA</a></p><p>Read-only access to the selected recording's metadata, measurements and markers. Raw audio and filenames are not shared. The grant ends with the session (maximum 20 minutes).</p><p id="status" role="status">WAITING FOR APPROVAL…</p><button id="deny">CANCEL</button></main><script nonce="${nonce}">const id="${id}",poll="${poll}",status=document.getElementById("status");let stopped=false;document.getElementById("copy").onclick=async()=>{try{await navigator.clipboard.writeText(id);status.textContent="CODE COPIED / WAITING"}catch{document.getElementById("code").select()}};async function check(deny=false){if(stopped)return;try{const r=await fetch("/oauth/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,poll,deny})});const j=await r.json();if(j.redirect){stopped=true;location.replace(j.redirect);return}if(!r.ok){stopped=true;status.textContent="REQUEST EXPIRED / RESTART IN CHATGPT";return}}catch{status.textContent="NETWORK ERROR / RETRYING"}if(!deny&&!stopped)setTimeout(check,1800)}document.getElementById("deny").onclick=()=>check(true);check();</script></html>`,{headers:{...base,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'","X-Frame-Options":"DENY"}})}
+async function oauthRoute(req,env,u,origin){
+ const p=u.pathname;
+ if(req.method==="GET"&&(p==="/.well-known/oauth-protected-resource"||p==="/.well-known/oauth-protected-resource/mcp"))return json(prm);
+ if(req.method==="GET"&&p==="/.well-known/oauth-authorization-server")return json(asm);
+ if(p==="/authorize"&&req.method==="GET"){
+  const q=u.searchParams;if(q.get("client_id")!==CLIENT||q.get("redirect_uri")!==REDIRECT)return oauthError("invalid_client");
+  const state=q.get("state")||"";if(state.length>2048)return oauthError("invalid_request");
+  const fail=error=>new Response(null,{status:302,headers:{...base,Location:callback(state,{error})}});
+  if([...q.keys()].some(k=>q.getAll(k).length!==1)||q.get("response_type")!=="code"||q.get("code_challenge_method")!=="S256"||!/^[-_A-Za-z0-9]{43}$/.test(q.get("code_challenge")||"")||q.get("resource")!==RESOURCE||q.get("scope")&&q.get("scope")!==SCOPE)return fail("invalid_request");
+  const rate=await env.PAIR_LIMIT.limit({key:"oauth:"+ (req.headers.get("CF-Connecting-IP")||"unknown")});if(!rate.success)return fail("temporarily_unavailable");
+  // Only the pinned official client metadata URL can be fetched; no arbitrary URLs or redirects.
+  try{const r=await fetch(CLIENT,{redirect:"error",signal:AbortSignal.timeout(6000)});if(!r.ok||Number(r.headers.get("Content-Length")||0)>16384)return fail("temporarily_unavailable");const m=await r.json();if(m.client_id!==CLIENT||!m.redirect_uris?.includes(REDIRECT)||!m.token_endpoint_auth_methods_supported?.includes("none"))return fail("unauthorized_client")}catch{return fail("temporarily_unavailable")}
+  const id=randomHex(16),poll=randomHex(32),codeSecret=await hash("oauth-code:"+poll);
+  const grant={state,challenge:q.get("code_challenge"),resource:RESOURCE,client:CLIENT,redirect:REDIRECT,scope:SCOPE,pollHash:await hash(poll),codeHash:await hash(codeSecret),expires:Date.now()+5*60000,status:"pending"};
+  if(!await env.SESSIONS.getByName("oauth-"+id).initGrant(grant))return fail("temporarily_unavailable");
+  return htmlAuth(id,poll);
+ }
+ if(p==="/oauth/status"&&req.method==="POST"){
+  if(origin&&origin!==ISSUER)return oauthError("access_denied",403);
+  let b;try{b=await body(req)}catch{return oauthError("invalid_request")}
+  if(!/^[a-f0-9]{32}$/.test(b?.id||"")||!/^[a-f0-9]{64}$/.test(b?.poll||""))return oauthError("invalid_request");
+  const g=await env.SESSIONS.getByName("oauth-"+b.id).pollGrant(await hash(b.poll),b.deny===true);
+  if(!g)return oauthError("expired_request",410);
+  if(g.status==="denied")return json({redirect:callback(g.state,{error:"access_denied"})});
+  if(g.status==="approved")return json({redirect:callback(g.state,{code:b.id+"."+await hash("oauth-code:"+b.poll)})});
+  return json({status:"pending"});
+ }
+ if(p==="/token"&&req.method==="POST"){
+  if(origin&&origin!==ISSUER)return oauthError("invalid_request",403);
+  const rate=await env.MCP_LIMIT.limit({key:"oauth-token:"+(req.headers.get("CF-Connecting-IP")||"unknown")});if(!rate.success)return oauthError("temporarily_unavailable",429);
+  let f;try{f=await form(req)}catch{return oauthError("invalid_request")}
+  if(req.headers.has("Authorization")||f.has("client_secret")||f.has("client_assertion")||f.get("client_id")!==CLIENT)return oauthError("invalid_client",401);
+  if(f.get("grant_type")!=="authorization_code")return oauthError("unsupported_grant_type");
+  const code=tokenParts(f.get("code"));const verifier=f.get("code_verifier")||"";
+  if(!code||!/^[-._~A-Za-z0-9]{43,128}$/.test(verifier)||f.get("redirect_uri")!==REDIRECT||f.get("resource")!==RESOURCE)return oauthError("invalid_grant");
+  const g=await env.SESSIONS.getByName("oauth-"+code.id).consumeGrant(await hash(code.secret),await sha64(verifier),f.get("client_id"),f.get("redirect_uri"),f.get("resource"));
+  if(!g)return oauthError("invalid_grant");
+  const token=randomHex(32);const minted=await env.SESSIONS.getByName(g.sessionId).mintOAuth(await hash(token));
+  if(!minted)return oauthError("invalid_grant");
+  return json({access_token:g.sessionId+"."+token,token_type:"Bearer",expires_in:Math.max(1,Math.floor((minted-Date.now())/1000)),scope:SCOPE});
+ }
+ return null;
+}
+
 const toolError=message=>({isError:true,content:[{type:"text",text:message}]});
 
 export class BrowserSession extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.pending=null}
  async init(ownerHash,clientHash,expires){if(await this.ctx.storage.get("session"))return false;await this.ctx.storage.put("session",{ownerHash,clientHash,expires});await this.ctx.storage.setAlarm(expires);return true}
- async auth(secret,role){const state=await this.ctx.storage.get("session");if(!state||Date.now()>=state.expires)return false;return equal(await hash(secret),state[role==="owner"?"ownerHash":"clientHash"])}
+ async auth(secret,role){const state=await this.ctx.storage.get("session");if(!state||Date.now()>=state.expires)return false;const h=await hash(secret);return role==="owner"?equal(h,state.ownerHash):equal(h,state.clientHash)||equal(h,state.oauthHash)}
+ async initGrant(grant){const ok=await this.ctx.storage.transaction(async tx=>{if(await tx.get("grant"))return false;await tx.put("grant",grant);return true});if(ok)await this.ctx.storage.setAlarm(grant.expires);return ok}
+ async approveGrant(sessionId){return this.ctx.storage.transaction(async tx=>{const g=await tx.get("grant");if(!g||g.status!=="pending"||g.expires<=Date.now())return false;g.status="approved";g.sessionId=sessionId;await tx.put("grant",g);return true})}
+ async pollGrant(pollHash,deny){return this.ctx.storage.transaction(async tx=>{const g=await tx.get("grant");if(!g||g.expires<=Date.now()||!equal(pollHash,g.pollHash)||g.status==="consumed")return null;if(deny&&g.status!=="denied"){g.status="denied";await tx.put("grant",g)}return {status:g.status,state:g.state}})}
+ async consumeGrant(codeHash,challenge,client,redirect,resource){return this.ctx.storage.transaction(async tx=>{const g=await tx.get("grant");if(!g||g.status!=="approved"||g.expires<=Date.now()||!equal(codeHash,g.codeHash)||!equal(challenge,g.challenge)||g.client!==client||g.redirect!==redirect||g.resource!==resource)return null;g.status="consumed";await tx.put("grant",g);return {sessionId:g.sessionId}})}
+ async mintOAuth(oauthHash){if(!this.ctx.getWebSockets("browser").some(s=>s.readyState===1))return null;return this.ctx.storage.transaction(async tx=>{const s=await tx.get("session");if(!s||s.expires<=Date.now())return null;s.oauthHash=oauthHash;await tx.put("session",s);return s.expires})}
  async fetch(req){
   const u=new URL(req.url);
   if(u.pathname!=="/bridge"||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return json({error:"Not found"},404);
@@ -69,6 +132,7 @@ export class BrowserSession extends DurableObject {
 
 export default {async fetch(req,env){
  const u=new URL(req.url),origin=req.headers.get("Origin"),path=u.pathname;
+ const oauth=await oauthRoute(req,env,u,origin);if(oauth)return oauth;
  if(origin&&origin!==ORIGIN)return json({error:"Origin denied"},403);
  if(req.method==="OPTIONS"){if(origin!==ORIGIN)return json({error:"Origin denied"},403);return new Response(null,{status:204,headers:{...base,...cors}})}
  if(path==="/health"&&req.method==="GET")return json({ok:true,name:NAME,version:VERSION,...caps});
@@ -87,15 +151,22 @@ export default {async fetch(req,env){
   const p=tokenParts(parts.find(x=>x.startsWith("owner."))?.slice(6));if(!p||!parts.includes("soundspectra-v1"))return json({error:"Unauthorized"},401);
   return env.SESSIONS.getByName(p.id).fetch(req);
  }
+ if(path==="/oauth/approve"&&req.method==="POST"){
+  if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p||!await env.SESSIONS.getByName(p.id).auth(p.secret,"owner"))return json({error:"Unauthorized"},401,cors);
+  let b;try{b=await body(req)}catch{return json({error:"Invalid request"},400,cors)}
+  if(b?.consent!=="chatgpt-read-only"||!/^[a-f0-9]{32}$/.test(b.id||""))return json({error:"Invalid authorization request"},400,cors);
+  const ok=await env.SESSIONS.getByName("oauth-"+b.id).approveGrant(p.id);return json({ok},ok?200:409,cors);
+ }
  if(path==="/revoke"&&req.method==="POST"){
   if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p)return json({error:"Unauthorized"},401,cors);
   const ok=await env.SESSIONS.getByName(p.id).revoke(p.secret);return json({ok},ok?200:401,cors);
  }
  if(path!=="/mcp")return json({error:"Not found"},404);
+ if(req.method==="GET"&&!bearer(req))return json({error:"Authorization required"},401,challengeHeader);
  if(req.method!=="POST")return new Response(null,{status:405,headers:{...base,Allow:"POST"}});
  const rate=await env.MCP_LIMIT.limit({key:req.headers.get("CF-Connecting-IP")||"unknown"});if(!rate.success)return json({error:"Rate limited"},429);
- const p=bearer(req);if(!p)return json({error:"Temporary pairing token required"},401,{"WWW-Authenticate":"Bearer"});
- const stub=env.SESSIONS.getByName(p.id);if(!await stub.auth(p.secret,"client"))return json({error:"Invalid or expired token"},401,{"WWW-Authenticate":"Bearer"});
+ const p=bearer(req);if(!p)return json({error:"Temporary pairing token required"},401,challengeHeader);
+ const stub=env.SESSIONS.getByName(p.id);if(!await stub.auth(p.secret,"client"))return json({error:"Invalid or expired token"},401,challengeHeader);
  let q;try{q=await body(req)}catch{return json({jsonrpc:"2.0",id:null,error:{code:-32700,message:"Invalid JSON or body limit exceeded"}},400)}
  if(!q||Array.isArray(q)||q.jsonrpc!=="2.0"||typeof q.method!=="string"||("id" in q&&typeof q.id!=="string"&&typeof q.id!=="number"))return json({jsonrpc:"2.0",id:null,error:{code:-32600,message:"Invalid Request"}},400);
  if(!("id" in q))return new Response(null,{status:202,headers:base});
