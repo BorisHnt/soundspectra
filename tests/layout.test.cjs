@@ -18,6 +18,38 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
  assert.equal(errors.length,0,errors.join(";"));assert.ok(layout.docWidth<=width+1&&layout.docHeight<=height+1,"Document overflows viewport");
  for(const name of ["header","main","footer","plot","timeline","mcp","inspector","play","cancel","marker"]){const r=layout[name];assert.ok(r.x>=0&&r.y>=0&&r.right<=width+1&&r.bottom<=height+1&&r.w>0&&r.h>0,name+" outside viewport");}
  assert.ok(Math.abs(layout.shell.w/layout.shell.h-1.6)<.02,"Console must retain Penpot aspect ratio");assert.ok(Math.abs(layout.shell.x-(width-layout.shell.w)/2)<2,"Console must be centered horizontally");assert.ok(Math.abs(layout.shell.y-(height-layout.shell.h)/2)<2,"Console must be centered vertically");assert.ok(layout.plot.w>layout.tools.w,"Spectrogram must dominate");assert.ok(layout.plot.h>=100,"Plot too small");assert.ok(layout.play.bottom<=layout.timeline.bottom+1,"Playback controls clipped");assert.ok(layout.cancel.bottom<=layout.mcp.bottom+1,"MCP stop control clipped");assert.ok(layout.marker.bottom<=layout.inspector.bottom+1,"Annotation controls clipped");
+ if(width===1440){
+  const sr=44100,n=sr*2,wav=Buffer.alloc(44+n*2);
+  wav.write("RIFF",0);wav.writeUInt32LE(wav.length-8,4);wav.write("WAVEfmt ",8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(sr,24);wav.writeUInt32LE(sr*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(n*2,40);
+  for(let i=0;i<n;i++)wav.writeInt16LE(Math.round(16383*Math.sin(2*Math.PI*1000*i/sr)),44+2*i);
+  await page.locator("#audioFile").setInputFiles({name:"test-tone.wav",mimeType:"audio/wav",buffer:wav});
+  await page.waitForFunction(()=>document.querySelector("#operation").textContent==="COMPLETE",{},{timeout:30000});
+  assert.equal(await page.locator("#filename").textContent(),"test-tone.wav");
+  assert.ok(await page.locator("#empty").isHidden());
+  assert.equal(await page.locator("#progress").getAttribute("aria-valuenow"),"100");
+  assert.ok(await page.evaluate(()=>{const c=document.querySelector("#plot"),d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let max=0;for(let i=0;i<d.length;i+=4)max=Math.max(max,d[i]);return max>40}),"Spectrogram should contain measured signal");
+  await page.locator('[data-view="waveform"]').click();
+  await page.locator('[data-view="spectrum"]').click();
+  await page.locator('[data-view="spectrogram"]').click();
+  await page.locator("#zoomIn").click();
+  assert.equal(await page.locator("#zoomValue").textContent(),"200%");
+  await page.locator("#zoomOut").click();
+  assert.equal(await page.locator("#zoomValue").textContent(),"100%");
+  await page.locator("#marker").click();
+  assert.equal(await page.locator("#annotationCount").textContent(),"1 MARKERS");
+  await page.locator("#speed").click();
+  assert.equal(await page.locator("audio").evaluate(a=>a.playbackRate),1.25);
+  await page.locator("#play").click();
+  await page.waitForFunction(()=>document.querySelector("audio").currentTime>0);
+  await page.locator("#stop").click();
+  assert.ok(await page.locator("audio").evaluate(a=>a.paused));
+  const downloading=page.waitForEvent("download");await page.locator("#export").click();const download=await downloading;
+  assert.equal(download.suggestedFilename(),"soundspectra-session.json");
+  const session=JSON.parse(fs.readFileSync(await download.path(),"utf8"));assert.equal(session.annotations.length,1);
+  assert.equal(errors.length,0,errors.join(";"));
+  await page.screenshot({path:"layout-audio-1440x900.png"});
+  console.log("AUDIO_SMOKE_PASS: import, spectrogram, views, zoom, marker, speed, playback, export");
+ }
  await page.close();
 }
 }finally{if(browser)await browser.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
