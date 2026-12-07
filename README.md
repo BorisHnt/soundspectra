@@ -14,6 +14,12 @@ The paired MCP client may read a first imported recording only after an explicit
 
 Time marker, interval, rectangle, ellipse, polygon (click vertices, Enter to finish), lasso, brush and erase are local tools. ADD/SUB/AND apply ordered boolean operations to a time-frequency mask; EDIT MASK changes the operation or removes it. MEASURE computes a sampled FFT inside the composite mask (not an integrated SPL measurement). Export JSON schema 2 includes geometry and the most recent measurement. Up to 32 operations and 128 points per path. The MCP can read mask bounds and measure the composite mask without altering it. CPU/GPU utilization is unavailable in the browser; real DSP activity, cache and transport indicators are reported instead. AUTO remains off pending a separate write-authorization design.
 
+## Local cache and remembered link (0.3)
+
+The last imported audio Blob and the associated markers, masks, last measurement, playback position and display/FFT settings are stored in IndexedDB. FFT previews are recomputed after restore. SESSION > FORGET RECORDING clears the local recording and revokes the associated MCP link. Browser quota, private browsing and eviction may limit persistence. The cache is not encrypted by SoundSpectra and is scoped to the browser origin (shared with other paths under that origin).
+
+REMEMBER LINK opts into a fixed, revocable 30-day authorization. The owner resume credential is cached locally with the recording ID (not the raw client bearer). The same OAuth access token remains valid across browser WebSocket reconnects until expiry or revocation; audio tools cannot run while the browser is offline. Replacing the recording revokes the link; first attaching a recording to an empty paired session requires explicit consent. Temporary pairing remains available for 20 minutes. There is no unlimited or automatic OAuth refresh grant.
+
 ## Status
 
 Design based on Penpot V2 refined petrol. No dataset or credentials in this public repository.
