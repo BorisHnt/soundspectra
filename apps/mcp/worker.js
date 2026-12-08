@@ -13,7 +13,7 @@ const validScopes=s=>s==null||typeof s==="string"&&parseScopes(s).every(x=>[SCOP
 const grantedScopes=(requested,mode)=>[SCOPE,...(mode==="auto"&&parseScopes(requested).includes(WRITE_SCOPE)?[WRITE_SCOPE]:[]),...(parseScopes(requested).includes("offline_access")?["offline_access"]:[])].join(" ");
 
 const emptySchema={type:"object",properties:{},additionalProperties:false};
-const tool=(name,description,inputSchema=emptySchema,write=false,destructive=false)=>({name,description,inputSchema,securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}],annotations:{readOnlyHint:!write,destructiveHint:destructive,openWorldHint:false,idempotentHint:!write||name==="update_annotation"||name==="delete_annotation"},_meta:{securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}]}});
+const tool=(name,description,inputSchema=emptySchema,write=false,destructive=false)=>({name,description:write?description+" Pass expected_recording_id from get_audio_info to reject stale writes after an import.":description,inputSchema:write?{...inputSchema,properties:{...inputSchema.properties,expected_recording_id:{type:"string",pattern:"^[0-9a-fA-F-]{36}$"}}}:inputSchema,securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}],annotations:{readOnlyHint:!write,destructiveHint:destructive,openWorldHint:false,idempotentHint:!write||name==="update_annotation"||name==="delete_annotation"},_meta:{securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}]}});
 const numeric=(minimum,maximum)=>({type:"number",minimum,...(maximum===undefined?{}:{maximum})});
 const objectSchema=(properties,required=[])=>({type:"object",properties,required,additionalProperties:false});
 const regionProps={start_s:numeric(0),end_s:numeric(0),frequency_min_hz:numeric(0),frequency_max_hz:numeric(0)};
@@ -76,6 +76,7 @@ function batchArgs(name,a){
  return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
 }
 function argsValid(name,a){
+ if(writeNames.has(name)&&a&&Object.hasOwn(a,"expected_recording_id")){if(typeof a.expected_recording_id!=="string"||!/^[0-9a-fA-F-]{36}$/.test(a.expected_recording_id))return false;const {expected_recording_id,...rest}=a;a=rest}
  if(name==="manage_workflow"){
   if(!validSchema(a,workflowSchema))return false;
   const keys=Object.keys(a),label=v=>typeof v==="string"&&v.trim().length>0;
