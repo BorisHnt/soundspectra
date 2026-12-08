@@ -1,4 +1,4 @@
-# SoundSpectraMCP 0.9.0
+# SoundSpectraMCP 0.10.0
 
 Remote endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/mcp
 Public health endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/health
@@ -87,6 +87,13 @@ The 20×20 CRT is a local procedural metaball density field with seven moving vo
 Automatic states: IDLE = link waiting; CURIOUS = metadata; FOCUSED = region/mask inspection or annotation editing; COMPUTING = local frequency scan / batch FFT; REFLECTING = reference signature comparison; DISCOVERY = nonempty search candidates (not confirmed detections); UNCERTAIN = truncated search or partial region results; RESOLVED = completed operation; ERROR = rejected/failed operation.
 
 `report_analysis_stage({stage:"REFLECTING",hold_s:5})` is available in both ASSIST and AUTO after approval. It changes only the temporary local indicator, never annotations or recording data. Allowed stages are IDLE, CURIOUS, FOCUSED, REFLECTING, UNCERTAIN, DISCOVERY and RESOLVED. COMPUTING and ERROR are automatic. A report expires after 1–15 seconds (default 5), or is superseded by the next real operation; disconnect clears it. Use sparingly for explicit workflow milestones between operations, not a continuous heartbeat. No extra network requests are required for normal automatic animation. The title and data-source attribute distinguish client reports from local MCP events.
+
+
+## AI workflow display (MCP 0.10.0)
+
+`manage_workflow({action:"start",task:"HARMONIC ANALYSIS",estimated_total:5,next_operation:"SCAN FREQUENCIES"})` declares a revisable count of future substantive MCP calls, not elapsed time or hidden reasoning. Every completed browser operation increments the observed counter once, with separate success and error totals. Interrupted calls are counted separately; authentication and the two display-control tools do not increment the workload. Use `{action:"revise",estimated_total:8}` to adjust the estimated total including completed operations, `{action:"status"}` to read counters, and `{action:"finish"}` or `{action:"cancel"}` to close it. The displayed fraction is relative to the declared estimate, not task completion; reaching the estimate does not finish a workflow automatically. Finishing early retains the original estimate. Optional next-operation labels are cleared when the next substantive call starts. No artificial timers or polling are needed.
+
+Available in both ASSIST and AUTO after approval. The workload is in-memory browser state; temporary disconnect pauses the current plan, explicit revocation, recording changes and page reload clear it. It does not modify annotations, and does not provide an ETA. Use short user-visible task labels only; never send private reasoning or sensitive text.
 
 ## Deployment
 
