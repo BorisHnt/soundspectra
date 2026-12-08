@@ -1,5 +1,8 @@
 // Window-batched STFT. No complete PCM copy is required.
-function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}for(let len=2;len<=n;len*=2){const a=-2*Math.PI/len;for(let i=0;i<n;i+=len)for(let k=0;k<len/2;k++){const j=i+k,h=j+len/2,c=Math.cos(a*k),s=Math.sin(a*k),r=re[h]*c-im[h]*s,m=re[h]*s+im[h]*c;re[h]=re[j]-r;im[h]=im[j]-m;re[j]+=r;im[j]+=m}}}
+// Precompute twiddles once per worker/FFT size instead of calling sin/cos in every butterfly.
+let fftTables=null;
+function tables(n){if(fftTables?.n===n)return fftTables;const cos=new Float64Array(n/2),sin=new Float64Array(n/2),reverse=new Uint32Array(n);for(let k=0;k<n/2;k++){cos[k]=Math.cos(-2*Math.PI*k/n);sin[k]=Math.sin(-2*Math.PI*k/n)}for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;reverse[i]=j}return fftTables={n,cos,sin,reverse}}
+function fft(re,im){const n=re.length,{cos,sin,reverse}=tables(n);for(let i=1;i<n;i++){const j=reverse[i];if(i<j){let v=re[i];re[i]=re[j];re[j]=v;v=im[i];im[i]=im[j];im[j]=v}}for(let len=2;len<=n;len*=2){const half=len/2,stride=n/len;for(let i=0;i<n;i+=len)for(let k=0;k<half;k++){const j=i+k,h=j+half,c=cos[k*stride],s=sin[k*stride],r=re[h]*c-im[h]*s,m=re[h]*s+im[h]*c;re[h]=re[j]-r;im[h]=im[j]-m;re[j]+=r;im[j]+=m}}}
 
 let job=null;
 function setup(id,n,sampleRate,length,rangeStart=0,rangeEnd=length,maxCols=900){
