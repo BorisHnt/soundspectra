@@ -59,3 +59,8 @@ Available in both ASSIST and AUTO after approval. The workload is in-memory brow
 ## Status
 
 Design based on Penpot V2 refined petrol. No dataset or credentials in this public repository.
+
+## Annotation styles and rectangle resize (MCP 0.11.0)
+
+Annotations support a semantic `category` and optional `color` override. Categories: uncategorized, door_chime, braking, pitch_bend, broadband_noise, acceleration, anomaly, candidate, other. Colors: auto, teal, lime, amber, orange, violet, red, blue, gray. Legacy annotations derive defaults from labels; IDs, mask geometry, ordering and source remain unchanged. The annotation editor exposes both fields; colored labels and outlines distinguish families, dashed outlines identify AI or non-ADD masks. The selected rectangle has eight draggable handles in Pointer mode, clamped to recording and Nyquist bounds. Escape cancels a drag. Resizing is local UI only. Export schema 3 includes category, color and effective_color. MCP reads expose these fields and AUTO creation/update (including batch creation) accepts category and color; human annotations remain protected against remote writes. No change to mask mathematics.
+
