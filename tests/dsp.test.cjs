@@ -14,3 +14,21 @@ test("workflow: measured call outcomes, duplicate protection, revisions, interru
 test("annotation styles infer legacy categories, preserve overrides, and resize within bounds",()=>{const v=new Function(fs.readFileSync("annotation-style.js","utf8").replace(/^export /gm,"")+";return {annotationStyle,stylePatch,resizeRectangle}")();assert.equal(v.annotationStyle({label:"Pitch Bend Low Freinage"}).color,"violet");assert.equal(v.annotationStyle({label:"Bruit Blanc Tram"}).category,"broadband_noise");assert.equal(v.annotationStyle({label:"Sonnerie",color:"orange"}).color,"orange");assert.throws(()=>v.stylePatch({color:"#ffffff"}));const b={start_s:1,end_s:2,frequency_min_hz:100,frequency_max_hz:200};assert.deepEqual(v.resizeRectangle(b,"ne",{t:4,f:500},3,400,.01,1),{a:{t:1,f:100},b:{t:3,f:400}});assert.deepEqual(v.resizeRectangle(b,"sw",{t:-1,f:-5},3,400,.01,1),{a:{t:0,f:0},b:{t:2,f:200}})});
 
  test("GeoTrack retains validated GPS separately, matches stops and parses quoted GTFS",()=>{const sd=new Function(fs.readFileSync("sensor-data.js","utf8").replace(/^export /gm,"")+";return {parseSensorEntries}")();const d=sd.parseSensorEntries([{name:"session.json",text:JSON.stringify({boot:1,startNs:1000000000})},{name:"raw-sensors.tsv",text:"1\\tFIX\\t1000\\t4\\t0\\t0\\t43.2\\t5.4\\n1\\tNORMAL_FIX\\t3000\\t5\\t2\\t0\\t43.2001\\t5.4001".replace(/\\t/g,"\t").replace(/\\n/g,"\n")}]);assert.equal(d.positions.length,2);assert.equal(d.positions[0].t_s,0);assert.equal(d.positions[0].accuracy_m,4);assert.deepEqual(d.channels.map(c=>c.id),["gps_speed"]);const g=new Function(fs.readFileSync("geo-track.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"")+";return {distance,csv,nearestFix,matchStops}")();assert.equal(g.csv('stop_id,stop_name\na,"Test, station"')[0].stop_name,"Test, station");assert.equal(g.nearestFix(d.positions,100),null);const m=g.matchStops(d.positions,[{id:"a",kind:"arrival",start_s:0,source:"human",station:"Preserve"}],[{id:"b",name:"Nearby",lat:43.2,lon:5.4}]);assert.equal(m[0].existing_station,"Preserve");assert.equal(m[0].candidates[0].distance_m,0)});
+
+test("SensorData remote clocks support both sides of audio and protect native bounds",()=>{
+ const sd=new Function(fs.readFileSync("sensor-data.js","utf8").replace(/^export /gm,"")+";return {validEvent,sampleWindow,windowStats}")();
+ const Rack=new Function("validEvent","sampleWindow","windowStats",fs.readFileSync("sensor-rack.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"").replaceAll("import.meta.url",JSON.stringify("file:///sensor-rack.js"))+";return SensorRack")(sd.validEvent,sd.sampleWindow,sd.windowStats);
+ const rack=Object.assign(Object.create(Rack.prototype),{id:"rec",data:{id:"sd",duration_s:10,positions:[{t_s:1,lat:43.2,lon:5.4}],channels:[{id:"pressure",stride:1,times:Float64Array.from([1,5,8]),values:Float32Array.from([991,992,993])}]},share:true,pending:false,drag:null,geo:{share:true,route:"B1",matches:[],excluded:new Set()},host:{recordingId:()=>"rec",duration:()=>3},offset:-4,scale:1,events:[],save(){},render(){},notes:""});
+ const read=(name,args)=>rack.remote(name,args,"auto");
+ assert.equal(read("get_sensor_info",{}).audio_aligned_start_s,-4);
+ const p=read("read_geo_positions",{clock:"sensor",start_s:0,end_s:3}).positions[0];assert.equal(p.t_s,1);assert.equal(p.audio_time_s,-3);
+ assert.equal(read("read_geo_positions",{start_s:-4,end_s:-1}).positions[0].t_s,-3);
+ assert.equal(read("read_sensor_samples",{clock:"sensor",channel:"pressure",start_s:7,end_s:10}).samples[0].audio_time_s,4);
+ assert.equal(read("inspect_sensor_window",{channel:"pressure",start_s:0,end_s:6}).axes.mag.mean,992.5);
+ const args={kind:"station",label:"Terminus",expected_recording_id:"rec",expected_sensor_dataset_id:"sd"};
+ assert.equal(read("create_sensor_event",{...args,clock:"sensor",start_s:1}).audio_start_s,-3);
+ assert.equal(read("create_sensor_event",{...args,start_s:4}).sensor_start_s,8);
+ assert.throws(()=>read("create_sensor_event",{...args,clock:"sensor",start_s:11}),/Invalid event/);
+ assert.throws(()=>read("read_geo_positions",{clock:"sensor",start_s:-1,end_s:1}),/bounds/);
+ rack.geo.share=false;assert.throws(()=>read("read_geo_positions",{start_s:-4,end_s:-1}),/authorization/);
+});
