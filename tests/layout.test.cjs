@@ -90,6 +90,15 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
   assert.equal(errors.length,0,errors.join(";"));
   await page.screenshot({path:"layout-audio-1440x900.png"});
   console.log("AUDIO_SMOKE_PASS: import, spectrogram, views, zoom, marker, speed, playback, export");
+  await page.locator("#sensorRackToggle").click();await page.locator("#sensorRack").waitFor({state:"visible"});
+  await page.locator("#sdFile").setInputFiles({name:"accelerometer.csv",mimeType:"text/csv",buffer:Buffer.from("timestamp_s,x,y,z\n0,0,0,9\n0.1,1,2,9\n1,0,0,10\n1.5,2,3,8")});
+  await page.waitForFunction(()=>document.querySelector("#sdMeta").textContent.includes("1 CHANNELS"));
+  assert.equal(await page.locator("#sdSignals canvas").count(),2);assert.equal(await page.locator("#sdShare").isChecked(),false);
+  await page.locator("#sdEventNew").click();await page.locator("#sdKind").selectOption("station");await page.locator("#sdStart").fill("0.5");await page.locator("#sdStation").fill("Test station");await page.locator("#sdLabel").fill("Arrival");await page.locator("#sdEventSave").click();assert.match(await page.locator("#sdEvents option").last().textContent(),/Test station/);
+  await page.locator("#sdNotes").fill("Field note test");await page.locator("#sdOffset").fill("0.240");await page.locator("#sdOffset").press("Tab");await page.locator("#sdShare").check();await page.waitForTimeout(500);
+  await page.reload({waitUntil:"domcontentloaded"});await page.waitForFunction(()=>document.querySelector("#operation").textContent==="COMPLETE",{},{timeout:30000});await page.locator("#sensorRackToggle").click();
+  assert.equal(await page.locator("#sdNotes").inputValue(),"Field note test");assert.equal(await page.locator("#sdOffset").inputValue(),"0.240");assert.equal(await page.locator("#sdShare").isChecked(),true);assert.match(await page.locator("#sdEvents option").last().textContent(),/Test station/);
+  assert.equal(errors.length,0,errors.join(";"));await page.locator("#sdClose").click();console.log("SENSOR_RACK_PASS: import, tracks, station event, offset, notes, consent and reload");
   // Sparse PCM fixture: 22 minutes / >100 MiB without allocating a huge buffer.
   const longDir=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"spectra-long-")),longPath=path.join(longDir,"long-test.wav"),longSamples=sr*22*60,longBytes=longSamples*2,header=Buffer.from(wav.subarray(0,44));
   header.writeUInt32LE(longBytes+36,4);header.writeUInt32LE(longBytes,40);const fd=fs.openSync(longPath,"w");try{fs.writeSync(fd,header);fs.ftruncateSync(fd,longBytes+44)}finally{fs.closeSync(fd)}
