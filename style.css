@@ -383,3 +383,10 @@ html:has(body.rack-open){overflow-y:auto;height:auto}
 .sd-footer{display:flex;justify-content:space-between;gap:10px;color:#9baa9b;font-size:10px}
 @media(max-width:1100px){.sd-grid{grid-template-columns:175px minmax(0,1fr)}.sd-right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}.sd-notes{grid-column:1/-1}.sd-context{grid-column:1/-1}.sd-channels,.sd-main{min-height:0}}
 @media(max-width:650px){.sd-rack{padding:8px;gap:8px}.sd-grid{grid-template-columns:1fr;gap:8px}.sd-right{grid-template-columns:1fr}.sd-track{grid-template-columns:84px minmax(0,1fr)}#sdTimeAxis{margin-left:84px;font-size:8px}.sd-header{gap:12px}.sd-rack .panel{padding:10px}}
+
+/* Independent SensorData transport: horizontal pan and non-destructive clip handles. */
+#sensorRack #sdPan{display:block;width:calc(100% - 116px);max-width:100%;margin:12px 0 0 116px;padding:0;accent-color:#68c7bb;cursor:ew-resize;height:16px;background:#101b19;border:0}
+#sdPan:disabled{opacity:.35;cursor:default}
+#sdSignals canvas[data-channel=audio]{touch-action:none}
+#sdAudioLength{display:block;margin:10px 0;color:#68c7bb}
+@media(max-width:650px){#sensorRack #sdPan{width:calc(100% - 84px);margin-left:84px}}
