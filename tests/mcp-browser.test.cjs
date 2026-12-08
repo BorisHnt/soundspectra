@@ -46,8 +46,9 @@ const BASE="https://soundspectramcp.boris-hanicotte.workers.dev",SITE="https://b
  const created=await privateCall("create_marker",{time_s:.5,label:"trusted test"});assert.equal(created.source,"ai");
  {
  const stage=await privateCall("report_analysis_stage",{stage:"REFLECTING",hold_s:1});assert.equal(stage.stage,"REFLECTING");assert.equal(stage.annotation_changes,false);assert.equal(await page.locator("#orb").getAttribute("data-state"),"REFLECTING");assert.equal(await page.locator("#orb").getAttribute("data-source"),"reported");
+ const pixels=()=>page.locator("#orb").evaluate(c=>Array.from(c.getContext("2d").getImageData(0,0,20,20).data));const frameA=await pixels();await page.waitForTimeout(140);assert.notDeepEqual(await pixels(),frameA,"Plasma must evolve between frames");
  await page.waitForFunction(()=>document.querySelector("#orb").dataset.state==="IDLE",{},{timeout:5000});
- await privateCall("report_analysis_stage",{stage:"COMPUTING"},true);
+ assert.equal((await (await privateRpc("tools/call",{name:"report_analysis_stage",arguments:{stage:"COMPUTING"}})).json()).error.code,-32602);
  const scan=await privateCall("scan_frequency",{frequencies_hz:[1000],step_s:.1,min_dbfs:-30,min_contrast_db:6,min_duration_s:.3});assert.equal(scan.events.length,1);assert.equal(await page.locator("#orb").getAttribute("data-state"),"DISCOVERY");assert.ok(Math.abs(scan.events[0].peak_bands[0].frequency_hz-1000)<15);
  const region={start_s:.2,end_s:1.6,frequency_min_hz:900,frequency_max_hz:1100};const grouped=await privateCall("inspect_regions_batch",{regions:[region,{...region,frequency_min_hz:950,frequency_max_hz:1050}]});assert.equal(grouped.fft_jobs,1);assert.equal(grouped.results.length,2);assert.ok(grouped.results.every(r=>r.ok&&Math.abs(r.peak.frequency_hz-1000)<15));
  const before=(await privateCall("list_annotations")).total;
