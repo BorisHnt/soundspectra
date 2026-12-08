@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.11.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.13.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, REMEMBER_TTL=30*24*60*60*1000, ACCESS_TTL=15*60*1000, TRUSTED_EXPIRES=253402300799000, CODE_TTL=120000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -13,7 +13,7 @@ const validScopes=s=>s==null||typeof s==="string"&&parseScopes(s).every(x=>[SCOP
 const grantedScopes=(requested,mode)=>[SCOPE,...(mode==="auto"&&parseScopes(requested).includes(WRITE_SCOPE)?[WRITE_SCOPE]:[]),...(parseScopes(requested).includes("offline_access")?["offline_access"]:[])].join(" ");
 
 const emptySchema={type:"object",properties:{},additionalProperties:false};
-const tool=(name,description,inputSchema=emptySchema,write=false,destructive=false)=>({name,description,inputSchema,securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}],annotations:{readOnlyHint:!write,destructiveHint:destructive,openWorldHint:false,idempotentHint:!write||name==="update_annotation"||name==="delete_annotation"},_meta:{securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}]}});
+const tool=(name,description,inputSchema=emptySchema,write=false,destructive=false)=>({name,description:write?description+" Pass expected_recording_id from get_audio_info to reject stale writes after an import.":description,inputSchema:write?{...inputSchema,properties:{...inputSchema.properties,expected_recording_id:{type:"string",pattern:"^[0-9a-fA-F-]{36}$"}}}:inputSchema,securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}],annotations:{readOnlyHint:!write,destructiveHint:destructive,openWorldHint:false,idempotentHint:!write||name==="update_annotation"||name==="delete_annotation"},_meta:{securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}]}});
 const numeric=(minimum,maximum)=>({type:"number",minimum,...(maximum===undefined?{}:{maximum})});
 const objectSchema=(properties,required=[])=>({type:"object",properties,required,additionalProperties:false});
 const regionProps={start_s:numeric(0),end_s:numeric(0),frequency_min_hz:numeric(0),frequency_max_hz:numeric(0)};
@@ -76,6 +76,7 @@ function batchArgs(name,a){
  return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
 }
 function argsValid(name,a){
+ if(writeNames.has(name)&&a&&Object.hasOwn(a,"expected_recording_id")){if(typeof a.expected_recording_id!=="string"||!/^[0-9a-fA-F-]{36}$/.test(a.expected_recording_id))return false;const {expected_recording_id,...rest}=a;a=rest}
  if(name==="manage_workflow"){
   if(!validSchema(a,workflowSchema))return false;
   const keys=Object.keys(a),label=v=>typeof v==="string"&&v.trim().length>0;
@@ -162,14 +163,15 @@ const toolError=message=>({isError:true,content:[{type:"text",text:message}]});
 
 export class BrowserSession extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.pending=null}
- async init(ownerHash,clientHash,expires,mode="assist",trusted=false){if(await this.ctx.storage.get("session"))return false;await this.ctx.storage.put("session",{ownerHash,clientHash,expires,mode,trusted,approved:false});if(!trusted)await this.ctx.storage.setAlarm(expires);return true}
+ async init(ownerHash,clientHash,expires,mode="assist",trusted=false,approved=false){if(await this.ctx.storage.get("session"))return false;await this.ctx.storage.put("session",{ownerHash,clientHash,expires,mode,trusted,approved:trusted&&mode==="auto"&&approved===true});if(!trusted)await this.ctx.storage.setAlarm(expires);return true}
  async auth(secret,role){const state=await this.ctx.storage.get("session");if(!state||Date.now()>=state.expires)return false;const h=await hash(secret);return role==="owner"?equal(h,state.ownerHash):(!state.trusted&&equal(h,state.clientHash))||(equal(h,state.oauthHash)&&(!state.accessExpires||Date.now()<state.accessExpires))}
- async trustedClient(secret){const s=await this.ctx.storage.get("session");if(!s?.trusted||s.expires<=Date.now()||!equal(await hash(secret),s.clientHash))return null;return {mode:s.mode,approved:s.approved===true,pending:!!s.codeRequest&&s.codeExpires>Date.now()}}
+ async trustedClient(secret){const s=await this.ctx.storage.get("session");if(!s?.trusted||s.expires<=Date.now()||!equal(await hash(secret),s.clientHash))return null;return {mode:s.mode,approved:s.approved===true,pending:!!s.codeRequest&&s.codeExpires>Date.now(),online:this.ctx.getWebSockets("browser").some(socket=>socket.readyState===1)}}
  async trustedOwner(secret,action,requestId){
   const h=await hash(secret),code=action==="generate"?pairingCode():null,salt=code?randomHex(16):null,digest=code?await hash(salt+":"+code):null;
   return this.ctx.storage.transaction(async tx=>{const s=await tx.get("session");if(!s?.trusted||s.expires<=Date.now()||!equal(h,s.ownerHash))return null;
    if(action==="status")return {approved:s.approved===true,pending:!s.approved&&s.codeExpires>Date.now()?s.codeRequest||null:null,expires_at:(s.codeHash||s.codeRequest)&&s.codeExpires>Date.now()?s.codeExpires:null,mode:s.mode};
-   if(s.approved)return {error:"Already approved; revoke the link to pair again"};
+   if(action==="activate"){if(s.mode!=="auto")return {error:"AI AUTO permission required"};s.approved=true;delete s.codeHash;delete s.codeSalt;delete s.codeExpires;delete s.codeAttempts;delete s.codeRequest;await tx.put("session",s);return {approved:true}}
+    if(s.approved)return {error:"Already approved; revoke the link to pair again"};
    if(action==="generate"){s.codeHash=digest;s.codeSalt=salt;s.codeExpires=Date.now()+CODE_TTL;s.codeAttempts=0;s.codeRequest=null;await tx.put("session",s);return {code,expires_at:s.codeExpires}}
    if(action==="approve"||action==="deny"){if(!s.codeRequest||s.codeRequest!==requestId||s.codeExpires<=Date.now())return {error:"No matching pending request"};s.approved=action==="approve";delete s.codeHash;delete s.codeSalt;delete s.codeExpires;delete s.codeAttempts;delete s.codeRequest;await tx.put("session",s);return {approved:s.approved}}
    return {error:"Invalid action"};
@@ -197,7 +199,7 @@ export class BrowserSession extends DurableObject {
   const match=(req.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(x=>x.trim()).find(x=>x.startsWith("owner."));
   const p=tokenParts(match?.slice(6));
   if(!p||!await this.auth(p.secret,"owner"))return json({error:"Unauthorized"},401);
-  if(this.ctx.getWebSockets("browser").length)return json({error:"Browser already connected"},409);
+  const existing=this.ctx.getWebSockets("browser").filter(s=>s.readyState===1);const state=await this.ctx.storage.get("session");if(existing.length&&!state?.trusted)return json({error:"Browser already connected"},409);if(existing.length){this.pending?.finish(toolError("Browser connection replaced; read the current recording before retrying."));for(const socket of existing)try{socket.close(4001,"Replaced by owner reconnect")}catch{}}
   const [client,server]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(server,["browser"]);
   server.send(JSON.stringify({type:"ready"}));
   return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"soundspectra-v1"}});
@@ -216,7 +218,7 @@ export class BrowserSession extends DurableObject {
   });
  }
  webSocketMessage(socket,message){
-  if(typeof message!=="string"||message.length>MAX_RESULT){this.pending?.finish(toolError("Invalid browser response."));socket.close(1009,"Response too large");return}
+  if(typeof message!=="string"||message.length>MAX_RESULT){if(this.pending?.socket===socket)this.pending.finish(toolError("Invalid browser response."));socket.close(1009,"Response too large");return}
   let m;try{m=JSON.parse(message)}catch{return}
   if(m?.type!=="result"||this.pending?.socket!==socket||m.id!==this.pending.id)return;
   if(m.ok===true&&m.data&&typeof m.data==="object")this.pending.finish({content:[{type:"text",text:JSON.stringify(m.data)}]});
@@ -224,7 +226,7 @@ export class BrowserSession extends DurableObject {
  }
  webSocketClose(socket){if(this.pending?.socket===socket)this.pending.finish(toolError("Browser disconnected."));try{socket.close(1000,"Closed")}catch{}}
  webSocketError(socket){this.webSocketClose(socket)}
- async revoke(secret){if(!await this.auth(secret,"owner"))return false;await this.expire();return true}
+ async revoke(secret){const h=await hash(secret);const ok=await this.ctx.storage.transaction(async tx=>{const state=await tx.get("session");if(!state)return true;if(!equal(h,state.ownerHash))return false;await tx.delete("session");return true});if(!ok)return false;await this.expire();return true}
  async expire(){this.pending?.finish(toolError("Session revoked or expired."));for(const s of this.ctx.getWebSockets())try{s.close(1000,"Session ended")}catch{}await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm()}
  async alarm(){await this.expire()}
 }
@@ -239,9 +241,9 @@ export default {async fetch(req,env){
   if(origin!==ORIGIN)return json({error:"Origin denied"},403);
   const rate=await env.PAIR_LIMIT.limit({key:req.headers.get("CF-Connecting-IP")||"unknown"});if(!rate.success)return json({error:"Too many pairing attempts"},429,cors);
   let b;try{b=await body(req)}catch{return json({error:"Invalid request"},400,cors)}
-  if(!["read-only-v1","read-only-remember-v1","auto-v1","auto-remember-v1","trusted-assist-v1","trusted-auto-v1"].includes(b?.consent))return json({error:"Explicit consent required"},400,cors);
-  const trusted=b.consent.startsWith("trusted-"),persistent=trusted||b.consent.includes("-remember-"),mode=b.consent.startsWith("auto-")||b.consent==="trusted-auto-v1"?"auto":"assist",id=randomHex(16),owner=randomHex(32),client=randomHex(32),expires=trusted?TRUSTED_EXPIRES:Date.now()+(persistent?REMEMBER_TTL:TTL);
-  const stub=env.SESSIONS.getByName(id);if(!await stub.init(await hash(owner),await hash(client),expires,mode,trusted))return json({error:"Pairing failed"},503,cors);
+  if(!["read-only-v1","read-only-remember-v1","auto-v1","auto-remember-v1","trusted-assist-v1","trusted-auto-v1","trusted-auto-direct-v1"].includes(b?.consent))return json({error:"Explicit consent required"},400,cors);
+  const trusted=b.consent.startsWith("trusted-"),persistent=trusted||b.consent.includes("-remember-"),mode=b.consent.startsWith("auto-")||["trusted-auto-v1","trusted-auto-direct-v1"].includes(b.consent)?"auto":"assist",id=randomHex(16),owner=randomHex(32),client=randomHex(32),expires=trusted?TRUSTED_EXPIRES:Date.now()+(persistent?REMEMBER_TTL:TTL);
+  const stub=env.SESSIONS.getByName(id);if(!await stub.init(await hash(owner),await hash(client),expires,mode,trusted,b.consent==="trusted-auto-direct-v1"))return json({error:"Pairing failed"},503,cors);
   return json({session_id:id,owner_token:id+"."+owner,client_token:id+"."+client,expires_at:expires,persistent,mode,trusted,mcp_url:trusted?u.origin+"/private/"+id+"."+client+"/mcp":u.origin+"/mcp"},201,cors);
  }
  if(path==="/bridge"&&req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
@@ -250,7 +252,7 @@ export default {async fetch(req,env){
   const p=tokenParts(parts.find(x=>x.startsWith("owner."))?.slice(6));if(!p||!parts.includes("soundspectra-v1"))return json({error:"Unauthorized"},401);
   return env.SESSIONS.getByName(p.id).fetch(req);
  }
- if(path==="/trusted/owner"&&req.method==="POST"){if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p)return json({error:"Unauthorized"},401,cors);let b;try{b=await body(req)}catch{return json({error:"Invalid request"},400,cors)}if(!["status","generate","approve","deny"].includes(b?.action))return json({error:"Invalid action"},400,cors);const rate=await env.MCP_LIMIT.limit({key:"trusted-owner:"+p.id});if(!rate.success)return json({error:"Rate limited"},429,cors);const r=await env.SESSIONS.getByName(p.id).trustedOwner(p.secret,b.action,b.request_id);return r?json(r,r.error?409:200,cors):json({error:"Unauthorized"},401,cors)}
+ if(path==="/trusted/owner"&&req.method==="POST"){if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p)return json({error:"Unauthorized"},401,cors);let b;try{b=await body(req)}catch{return json({error:"Invalid request"},400,cors)}if(!["status","generate","approve","deny","activate"].includes(b?.action))return json({error:"Invalid action"},400,cors);const rate=await env.MCP_LIMIT.limit({key:"trusted-owner:"+p.id});if(!rate.success)return json({error:"Rate limited"},429,cors);const r=await env.SESSIONS.getByName(p.id).trustedOwner(p.secret,b.action,b.request_id);return r?json(r,r.error?409:200,cors):json({error:"Unauthorized"},401,cors)}
  if(path==="/oauth/approve"&&req.method==="POST"){
   if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p||!await env.SESSIONS.getByName(p.id).auth(p.secret,"owner"))return json({error:"Unauthorized"},401,cors);
   let b;try{b=await body(req)}catch{return json({error:"Invalid request"},400,cors)}
@@ -273,9 +275,9 @@ export default {async fetch(req,env){
  if(!q||Array.isArray(q)||q.jsonrpc!=="2.0"||typeof q.method!=="string"||("id" in q&&typeof q.id!=="string"&&typeof q.id!=="number"))return json({jsonrpc:"2.0",id:null,error:{code:-32600,message:"Invalid Request"}},400);
  if(!("id" in q))return new Response(null,{status:202,headers:base});
  const ok=result=>json({jsonrpc:"2.0",id:q.id,result}),err=(code,message)=>json({jsonrpc:"2.0",id:q.id,error:{code,message}});
- if(q.method==="initialize")return ok({protocolVersion:PROTOCOLS.includes(q.params?.protocolVersion)?q.params.protocolVersion:PROTOCOLS[0],capabilities:{tools:{}},serverInfo:{name:NAME,version:VERSION},instructions:privateMatch?"Private SoundSpectra link. If not approved, call authenticate with the owner-provided eight-digit code, then pairing_status after the owner confirms. No recording access before approval. ASSIST reads; AUTO permits bounded annotation edits. Never expose the private endpoint.":"Revocable SoundSpectra session. ASSIST is read-only. AUTO permits bounded annotation edits; no raw audio or filenames. Browser must remain connected."});
+ if(q.method==="initialize")return ok({protocolVersion:PROTOCOLS.includes(q.params?.protocolVersion)?q.params.protocolVersion:PROTOCOLS[0],capabilities:{tools:{}},serverInfo:{name:NAME,version:VERSION},instructions:privateMatch?"Private SoundSpectra link. New AI AUTO links are authorized directly by the owner at creation; legacy unapproved links require explicit owner activation or legacy code approval. No recording access before approval. The credential survives browser disconnects; check pairing_status and get_audio_info after reconnection. ASSIST reads; AUTO permits bounded annotation edits. Never expose the private endpoint.":"Revocable SoundSpectra session. ASSIST is read-only. AUTO permits bounded annotation edits; no raw audio or filenames. Browser must remain connected."});
  if(q.method==="ping")return ok({});
  if(q.method==="tools/list"){const available=tools.filter(t=>mode==="auto"||!writeNames.has(t.name));return ok({tools:privateMatch?[...trustedTools,...available].map(noAuthTool):available})}
- if(q.method==="tools/call"){const name=q.params?.name,args=q.params?.arguments??{};if(privateMatch){if(name==="pairing_status"){if(!argsValid(name,args))return err(-32602,"Invalid arguments");return ok({content:[{type:"text",text:JSON.stringify({approved:trust.approved,pending:trust.pending,mode:trust.mode})}]})}if(name==="authenticate"){if(!args||Object.keys(args).length!==1||typeof args.code!=="string"||!/^[0-9]{8}$/.test(args.code))return err(-32602,"Expected eight-digit code");const result=await stub.submitCode(p.secret,args.code);return ok(!result||result.error?toolError(result?.error||"Link unavailable"):{content:[{type:"text",text:JSON.stringify(result)}]})}if(!trust.approved)return ok(toolError("Private link not approved. Use authenticate with the code shown in SoundSpectra, then wait for the owner to approve."))}if(!tools.some(t=>t.name===name)||!argsValid(name,args))return err(-32602,"Invalid tool or arguments");const r=await stub.executeTool(p.secret,name,args,!!privateMatch);return r.auth?ok(r.result):privateMatch?json({error:"Not found"},404):json({error:"Expired token"},401,challengeHeader)}
+ if(q.method==="tools/call"){const name=q.params?.name,args=q.params?.arguments??{};if(privateMatch){if(name==="pairing_status"){if(!argsValid(name,args))return err(-32602,"Invalid arguments");return ok({content:[{type:"text",text:JSON.stringify({approved:trust.approved,pending:trust.pending,mode:trust.mode,online:trust.online})}]})}if(name==="authenticate"){if(!args||Object.keys(args).length!==1||typeof args.code!=="string"||!/^[0-9]{8}$/.test(args.code))return err(-32602,"Expected eight-digit code");const result=await stub.submitCode(p.secret,args.code);return ok(!result||result.error?toolError(result?.error||"Link unavailable"):{content:[{type:"text",text:JSON.stringify(result)}]})}if(!trust.approved)return ok(toolError("Private link not approved. Ask the owner to activate AI AUTO in SoundSpectra. Legacy code approval is also supported."))}if(!tools.some(t=>t.name===name)||!argsValid(name,args))return err(-32602,"Invalid tool or arguments");const r=await stub.executeTool(p.secret,name,args,!!privateMatch);return r.auth?ok(r.result):privateMatch?json({error:"Not found"},404):json({error:"Expired token"},401,challengeHeader)}
  return err(-32601,"Method not found");
 }};
