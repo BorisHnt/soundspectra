@@ -40,6 +40,15 @@ Both human and AI annotation names are visible to authorized MCP clients in ASSI
 
 Example for MUCA metro door tones: `scan_frequency({frequencies_hz:[322,645,973],tolerance_hz:15,step_s:0.25,min_bands:2,min_contrast_db:5,min_dbfs:-45,min_duration_s:1.5,max_duration_s:4.5,max_gap_s:0.5})`. Inspect the candidates before creating markers and masks in a single batch. Parameters are provisional, not validated classifier thresholds. A scan may need smaller time ranges for very long files, slow devices or highly detailed searches. Browser analysis time budget 40 s, server timeout 45 s for the three read batch tools. The FFT worker caches twiddle factors and bit reversal indices. Standard MCP calls retain their original timeout.
 
+
+## AI Core plasma (MCP 0.9.0)
+
+The 20×20 CRT is a local procedural metaball density field with seven moving volumes, nine interpolated motion/color profiles and phosphor persistence. `requestAnimationFrame` follows display refresh (60 FPS target on a 60 Hz display); reduced-motion uses a static image, hidden tabs suspend the animation, and disconnect blanks the CRT. It is an activity indicator, not access to an AI's thoughts.
+
+Automatic states: IDLE = link waiting; CURIOUS = metadata; FOCUSED = region/mask inspection or annotation editing; COMPUTING = local frequency scan / batch FFT; REFLECTING = reference signature comparison; DISCOVERY = nonempty search candidates (not confirmed detections); UNCERTAIN = truncated search or partial region results; RESOLVED = completed operation; ERROR = rejected/failed operation.
+
+`report_analysis_stage({stage:"REFLECTING",hold_s:5})` is available in both ASSIST and AUTO after approval. It changes only the temporary local indicator, never annotations or recording data. Allowed stages are IDLE, CURIOUS, FOCUSED, REFLECTING, UNCERTAIN, DISCOVERY and RESOLVED. COMPUTING and ERROR are automatic. A report expires after 1–15 seconds (default 5), or is superseded by the next real operation; disconnect clears it. Use sparingly for explicit workflow milestones between operations, not a continuous heartbeat. No extra network requests are required for normal automatic animation. The title and data-source attribute distinguish client reports from local MCP events.
+
 ## Status
 
 Design based on Penpot V2 refined petrol. No dataset or credentials in this public repository.
