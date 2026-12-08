@@ -10,7 +10,7 @@ export class Workflow {
  link(connected){this.connected=connected;if(!connected&&this.inflight){this.inflight=null;if(this.plan?.status==="active")this.plan.interrupted++}this.emit()}
  clear(){this.plan=null;this.inflight=null;this.emit()}
  checkpoint(){return this.plan?{...this.plan,interrupted:this.plan.interrupted+(this.inflight?1:0)}:null}
- restore(p){this.inflight=null;this.plan=p&&["active","finished","canceled"].includes(p.status)&&Number.isInteger(p.estimated_total)&&p.estimated_total>0&&Number.isInteger(p.finished)&&p.finished>=0&&p.finished<=p.estimated_total?{...p}:null;this.emit()}
+ restore(p){this.inflight=null;this.plan=p&&["active","finished","canceled"].includes(p.status)&&Number.isInteger(p.estimated_total)&&p.estimated_total>0&&Number.isInteger(p.finished)&&p.finished>=0?{...p}:null;this.emit()}
  snapshot(){
   const p=this.plan;if(!p)return {status:this.connected?"idle":"offline",estimated_total:null,finished:0,succeeded:0,failed:0,interrupted:0,progress_percent:null};
   const reached=p.finished>=p.estimated_total,active=p.status==="active",status=active?(!this.connected?"paused":this.inflight?"running":reached?"estimate_reached":"waiting"):p.status;
