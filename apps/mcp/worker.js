@@ -1,25 +1,36 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.7.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.8.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, REMEMBER_TTL=30*24*60*60*1000, ACCESS_TTL=15*60*1000, TRUSTED_EXPIRES=253402300799000, CODE_TTL=120000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
 const cors={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type, MCP-Protocol-Version","Vary":"Origin"};
 function json(data,status=200,extra={}){return Response.json(data,{status,headers:{...base,...extra}})}
 const SCOPE="spectra:read", WRITE_SCOPE="spectra:write";
-const writeNames=new Set(["create_marker","create_mask","update_annotation","delete_annotation"]);
+const writeNames=new Set(["create_marker","create_mask","update_annotation","delete_annotation","create_annotations_batch"]);
 const parseScopes=s=>typeof s==="string"?[...new Set(s.trim().split(/ +/).filter(Boolean))]:[];
 const validScopes=s=>s==null||typeof s==="string"&&parseScopes(s).every(x=>[SCOPE,WRITE_SCOPE,"offline_access"].includes(x));
 const grantedScopes=(requested,mode)=>[SCOPE,...(mode==="auto"&&parseScopes(requested).includes(WRITE_SCOPE)?[WRITE_SCOPE]:[]),...(parseScopes(requested).includes("offline_access")?["offline_access"]:[])].join(" ");
 
 const emptySchema={type:"object",properties:{},additionalProperties:false};
 const tool=(name,description,inputSchema=emptySchema,write=false,destructive=false)=>({name,description,inputSchema,securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}],annotations:{readOnlyHint:!write,destructiveHint:destructive,openWorldHint:false,idempotentHint:!write||name==="update_annotation"||name==="delete_annotation"},_meta:{securitySchemes:[{type:"oauth2",scopes:write?[SCOPE,WRITE_SCOPE]:[SCOPE]}]}});
+const numeric=(minimum,maximum)=>({type:"number",minimum,...(maximum===undefined?{}:{maximum})});
+const objectSchema=(properties,required=[])=>({type:"object",properties,required,additionalProperties:false});
+const regionProps={start_s:numeric(0),end_s:numeric(0),frequency_min_hz:numeric(0),frequency_max_hz:numeric(0)};
+const freqSchema={type:"array",minItems:1,maxItems:8,uniqueItems:true,items:numeric(20,96000)};
+const scanProps={start_s:numeric(0),end_s:numeric(0),frequencies_hz:freqSchema,tolerance_hz:numeric(3,100),step_s:numeric(.05,5),min_dbfs:numeric(-100,0),min_contrast_db:numeric(0,40),min_bands:{type:"integer",minimum:1,maximum:8},min_duration_s:numeric(.1,120),max_duration_s:numeric(.1,180),max_gap_s:numeric(0,3),max_events:{type:"integer",minimum:1,maximum:80}};
+const annotationProps={type:{type:"string",enum:["time_marker","interval","rectangle","ellipse"]},time_s:numeric(0),operation:{type:"string",enum:["ADD","SUB","AND"]},...regionProps,label:{type:"string",maxLength:100}};
+const batchTools=new Set(["scan_frequency","find_similar_sounds","inspect_regions_batch"]);
 const tools=[
  tool("get_session_info","Read the explicitly paired SoundSpectra browser session and its current capabilities."),
  tool("get_audio_info","Read decoded audio metadata, not audio bytes. Filenames are not shared."),
- tool("list_annotations","Read up to 100 time markers and mask bounds, including AI labels and provenance; no raw audio or human free text."),
+ tool("list_annotations","Read up to 100 time markers and mask bounds, including authorized human and AI annotation names and provenance; no raw audio."),
  tool("inspect_spectral_region","Compute a bounded sampled channel-1 FFT for a requested time/frequency region. Results are not full-resolution measurements.",{type:"object",properties:{start_s:{type:"number",minimum:0},end_s:{type:"number",exclusiveMinimum:0},frequency_min_hz:{type:"number",minimum:0},frequency_max_hz:{type:"number",exclusiveMinimum:0}},required:["start_s","end_s","frequency_min_hz","frequency_max_hz"],additionalProperties:false}),
  tool("inspect_selection","Compute a bounded sampled channel-1 FFT summary inside the current composite ADD/SUB/AND time-frequency mask, without changing it."),
+ tool("scan_frequency","Scan 1–8 target frequency bands across the recording locally. Returns grouped candidate episodes and band peaks, not raw samples. Use step_s (default .25 s; capped at 4096 frames), min_bands, min_dbfs, min_contrast_db and duration filters. Check actual_step_s and truncated.",objectSchema(scanProps,["frequencies_hz"])),
+ tool("find_similar_sounds","Find candidate sounds using a reference mask annotation. Tonal spectral template with optional explicit target frequencies; amplitude/shape tolerances and duration filters. Scores are heuristic, not probabilities. Reference excluded by default. Local sampled analysis, not exhaustive or general audio recognition.",objectSchema({...scanProps,annotation_id:{type:"string",pattern:"^[0-9a-fA-F-]{36}$"},shape_tolerance_db:numeric(3,40),include_reference:{type:"boolean"}},["annotation_id"])),
+ tool("inspect_regions_batch","Measure 1–24 time-frequency regions in one request. Regions with identical time bounds reuse the same FFT. Results are sampled and ordered by input.",objectSchema({regions:{type:"array",minItems:1,maxItems:24,items:objectSchema(regionProps,Object.keys(regionProps))}},["regions"])),
+ tool("create_annotations_batch","Atomically create 1–60 markers or masks as AI annotations. Use type time_marker with time_s and optional label, or interval/rectangle/ellipse with operation and all four time-frequency bounds. AUTO only; existing 1000 marker / 32 mask limits apply. No writes on validation failure.",objectSchema({annotations:{type:"array",minItems:1,maxItems:60,items:objectSchema(annotationProps,["type"])}},["annotations"]),true,false),
  tool("get_runtime_metrics","Read measured local FFT status and cache bytes; unavailable CPU/GPU usage is null."),
  tool("get_annotation","Read one annotation by ID, including exact geometry and provenance.",{"type":"object","properties":{"id":{"type":"string","pattern":"^[0-9a-fA-F-]{36}$"}},"required":["id"],"additionalProperties":false},false,false),
  tool("inspect_annotation","Measure one mask geometry independently of other mask operations.",{"type":"object","properties":{"id":{"type":"string","pattern":"^[0-9a-fA-F-]{36}$"}},"required":["id"],"additionalProperties":false},false,false),
@@ -43,7 +54,24 @@ function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.le
 function tokenParts(s){const m=/^([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(s||"");return m?{id:m[1],secret:m[2]}:null}
 function bearer(req){return tokenParts(/^Bearer (.+)$/i.exec(req.headers.get("Authorization")||"")?.[1])}
 async function body(req){if(!req.headers.get("Content-Type")?.includes("application/json")||!req.body)throw Error("JSON required");const reader=req.body.getReader(),dec=new TextDecoder();let n=0,s="";while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>MAX_BODY){await reader.cancel();throw Error("Body too large")}s+=dec.decode(value,{stream:true})}return JSON.parse(s+dec.decode())}
+function validSchema(v,s){
+ if(s.type==="number"||s.type==="integer")return Number.isFinite(v)&&(s.type!=="integer"||Number.isInteger(v))&&(s.minimum===undefined||v>=s.minimum)&&(s.maximum===undefined||v<=s.maximum);
+ if(s.type==="boolean")return typeof v==="boolean";
+ if(s.type==="string")return typeof v==="string"&&(s.maxLength===undefined||v.length<=s.maxLength)&&(!s.enum||s.enum.includes(v))&&(!s.pattern||new RegExp(s.pattern).test(v));
+ if(s.type==="array")return Array.isArray(v)&&v.length>=s.minItems&&v.length<=s.maxItems&&(!s.uniqueItems||new Set(v).size===v.length)&&v.every(x=>validSchema(x,s.items));
+ if(s.type==="object")return !!v&&typeof v==="object"&&!Array.isArray(v)&&(s.required||[]).every(k=>Object.hasOwn(v,k))&&Object.keys(v).every(k=>Object.hasOwn(s.properties,k)&&validSchema(v[k],s.properties[k]));
+ return false;
+}
+function batchArgs(name,a){
+ const schema=tools.find(t=>t.name===name)?.inputSchema;if(!schema||!validSchema(a,schema))return false;
+ const validRegion=r=>Object.keys(regionProps).every(k=>Number.isFinite(r[k]))&&r.end_s>r.start_s&&r.frequency_max_hz>r.frequency_min_hz;
+ if(name==="inspect_regions_batch")return a.regions.every(validRegion);
+ if(name==="create_annotations_batch")return a.annotations.every(x=>x.type==="time_marker"?Number.isFinite(x.time_s)&&Object.keys(x).every(k=>["type","time_s","label"].includes(k)):validRegion(x)&&["ADD","SUB","AND"].includes(x.operation)&&x.time_s===undefined);
+ if(a.start_s!==undefined&&a.end_s!==undefined&&a.end_s<=a.start_s)return false;
+ return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
+}
 function argsValid(name,a){
+ if(batchTools.has(name)||name==="create_annotations_batch")return batchArgs(name,a);
  if(!a||typeof a!=="object"||Array.isArray(a))return false;
  const keys=Object.keys(a),only=ks=>keys.every(k=>ks.includes(k)),id=()=>typeof a.id==="string"&&/^[0-9a-f-]{36}$/i.test(a.id),label=()=>a.label===undefined||typeof a.label==="string"&&a.label.length<=100,op=()=>["ADD","SUB","AND"].includes(a.operation),time=()=>Number.isFinite(a.time_s)&&a.time_s>=0,region=()=>["start_s","end_s","frequency_min_hz","frequency_max_hz"].every(k=>Number.isFinite(a[k]))&&a.start_s>=0&&a.end_s>a.start_s&&a.frequency_min_hz>=0&&a.frequency_max_hz>a.frequency_min_hz;
  switch(name){case "inspect_spectral_region":return keys.length===4&&region();case "get_annotation":case "inspect_annotation":case "delete_annotation":return keys.length===1&&id();case "create_marker":return only(["time_s","label"])&&time()&&label();case "create_mask":return only(["type","operation","start_s","end_s","frequency_min_hz","frequency_max_hz","label"])&&["interval","rectangle","ellipse"].includes(a.type)&&op()&&region()&&label();case "update_annotation":return only(["id","label","time_s","operation"])&&id()&&keys.length>1&&label()&&(a.time_s===undefined||time())&&(a.operation===undefined||op());default:return keys.length===0}
@@ -169,7 +197,7 @@ export class BrowserSession extends DurableObject {
   const id=randomHex(16);
   return new Promise(resolve=>{
    const finish=result=>{if(this.pending?.id!==id)return;clearTimeout(this.pending.timer);this.pending=null;resolve({auth:true,result})};
-   const timer=setTimeout(()=>finish(toolError("Browser response timed out.")),12000);
+   const timer=setTimeout(()=>finish(toolError("Browser response timed out.")),batchTools.has(name)?45000:12000);
    this.pending={id,socket,finish,timer};
    try{socket.send(JSON.stringify({type:"tool",id,name,args,mode}))}catch{finish(toolError("Browser disconnected."))}
   });
