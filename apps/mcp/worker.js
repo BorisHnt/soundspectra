@@ -217,7 +217,7 @@ export class BrowserSession extends DurableObject {
   });
  }
  webSocketMessage(socket,message){
-  if(typeof message!=="string"||message.length>MAX_RESULT){this.pending?.finish(toolError("Invalid browser response."));socket.close(1009,"Response too large");return}
+  if(typeof message!=="string"||message.length>MAX_RESULT){if(this.pending?.socket===socket)this.pending.finish(toolError("Invalid browser response."));socket.close(1009,"Response too large");return}
   let m;try{m=JSON.parse(message)}catch{return}
   if(m?.type!=="result"||this.pending?.socket!==socket||m.id!==this.pending.id)return;
   if(m.ok===true&&m.data&&typeof m.data==="object")this.pending.finish({content:[{type:"text",text:JSON.stringify(m.data)}]});
@@ -225,7 +225,7 @@ export class BrowserSession extends DurableObject {
  }
  webSocketClose(socket){if(this.pending?.socket===socket)this.pending.finish(toolError("Browser disconnected."));try{socket.close(1000,"Closed")}catch{}}
  webSocketError(socket){this.webSocketClose(socket)}
- async revoke(secret){if(!await this.auth(secret,"owner"))return false;await this.expire();return true}
+ async revoke(secret){const h=await hash(secret);const ok=await this.ctx.storage.transaction(async tx=>{const state=await tx.get("session");if(!state)return true;if(!equal(h,state.ownerHash))return false;await tx.delete("session");return true});if(!ok)return false;await this.expire();return true}
  async expire(){this.pending?.finish(toolError("Session revoked or expired."));for(const s of this.ctx.getWebSockets())try{s.close(1000,"Session ended")}catch{}await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm()}
  async alarm(){await this.expire()}
 }
