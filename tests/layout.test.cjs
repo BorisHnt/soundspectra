@@ -54,6 +54,7 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
   const drag=async(name,a,b)=>{await page.locator("#tools button").filter({hasText:new RegExp("^"+name+"$","i")}).click();await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y,{steps:10});await page.mouse.up()};
   // Tone at 1000 Hz, select a region containing it.
   await drag("Rectangle",pt(.15,1-1400/(sr/2)),pt(.85,1-600/(sr/2)));
+  await page.locator("#clipPlay").click();await page.waitForFunction(()=>!document.querySelector("#audio").paused);assert.ok(await page.locator("#plotPlayhead").isVisible());assert.ok(await page.locator("#wavePlayhead").isVisible());await page.waitForFunction(()=>document.querySelector("#audio").paused,{},{timeout:5000});await page.locator("#clipLoop").click();await page.locator("#clipPlay").click();await page.waitForFunction(()=>!document.querySelector("#audio").paused);await page.locator("#audio").evaluate(a=>a.currentTime=1.69);await page.waitForFunction(()=>!document.querySelector("#audio").paused&&document.querySelector("#audio").currentTime<1.2,{},{timeout:5000});await page.locator("#clipLoop").click();await page.locator("#stop").click();
   assert.match(await page.locator("#annotation").textContent(),/RECTANGLE/);
   await page.locator("#measure").click();await page.waitForFunction(()=>document.querySelector("#measureResult").textContent.includes("dBFS"),{},{timeout:20000});
   assert.ok(Math.abs(parseFloat(await page.locator("#measureResult").textContent())-1000)<15);
