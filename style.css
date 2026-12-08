@@ -322,3 +322,14 @@ button:disabled.active{color:#15241a}
  .workflow-segments{height:calc(9 * var(--u));gap:1px}
 }
 @media(max-width:899px){.workflow-bay{flex:1 1 260px}}
+
+/* Semantic annotation colors. The inspector style button opens the full editor. */
+.right>.panel:last-child>.annotation-id{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto}
+#annotationName{grid-column:1;grid-row:2}
+.annotation-style-button{grid-column:2;grid-row:2;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(7px,var(--small,10px),10px);padding:3px 5px;border-left:3px solid var(--ann-color,#536359);box-shadow:none}
+.annotation-id.has-selection .annotation-diode{background:var(--ann-color,#68c7bb)}
+.annotation-style-controls{display:grid;grid-template-columns:9px minmax(0,1fr) minmax(0,.6fr);align-items:center;gap:4px;min-width:0}
+.annotation-swatch{height:9px;width:9px;border-radius:1px}
+#maskList .annotation-style-controls select{width:100%;min-width:0;padding:4px 2px;font-size:10px}
+#maskDialog{width:min(680px,calc(100vw - 32px))}
+@media(min-width:900px) and (min-height:500px){.annotation-style-button{max-width:calc(138 * var(--u));padding:calc(3 * var(--u)) calc(5 * var(--u))}}
