@@ -10,7 +10,7 @@ const rpc=(token,method,params={},id=1)=>request("/mcp",{method:"POST",headers:{
  assert.notEqual(pair.owner_token,pair.client_token);assert.equal(pair.persistent,false);assert.ok(pair.expires_at-Date.now()<=1200000);
  assert.equal((await rpc(pair.owner_token,"tools/list")).status,401);
  const init=await rpc(pair.client_token,"initialize",{protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"integration-test",version:"1"}});assert.equal(init.status,200);assert.equal((await init.json()).result.serverInfo.name,"SoundSpectraMCP");
- const list=await rpc(pair.client_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,13);
+ const list=await rpc(pair.client_token,"tools/list");assert.equal(list.status,200);assert.equal((await list.json()).result.tools.length,18);
  const offline=await rpc(pair.client_token,"tools/call",{name:"get_session_info",arguments:{}});assert.equal((await offline.json()).result.isError,true);
  socket=new WebSocket(BASE.replace("https:","wss:")+"/bridge",["soundspectra-v1","owner."+pair.owner_token],{origin:ORIGIN});
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error("Bridge ready timeout")),10000);socket.on("error",()=>{clearTimeout(timeout);reject(Error("Bridge failed"))});socket.on("message",raw=>{const m=JSON.parse(String(raw));if(m.type==="ready"){clearTimeout(timeout);resolve()}else if(m.type==="tool")socket.send(JSON.stringify({type:"result",id:m.id,ok:true,data:{test:true,tool:m.name}}))})});
