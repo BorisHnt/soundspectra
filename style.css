@@ -348,7 +348,7 @@ html:has(body.rack-open){overflow-y:auto;height:auto}
 .sd-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .sd-rack button{font:12px var(--mono);padding:9px 10px;box-shadow:0 1px 2px #0e171355}
 .sd-rack button.active{background:#b9d49e;color:#111817;border-color:#b9d49e}
-.sd-grid{display:grid;grid-template-columns:222px minmax(0,1fr) 310px;gap:14px;align-items:start}
+.sd-grid{display:grid;grid-template-columns:222px minmax(0,1fr) 310px;gap:14px;align-items:stretch}
 .sd-channels,.sd-main{min-height:690px}
 .sd-main{display:flex;flex-direction:column;gap:10px}
 .sd-main h2{margin-bottom:0}
