@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.14.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.15.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, REMEMBER_TTL=30*24*60*60*1000, ACCESS_TTL=15*60*1000, TRUSTED_EXPIRES=253402300799000, CODE_TTL=120000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -28,8 +28,11 @@ const sensorWindow=objectSchema({channel:{type:"string",maxLength:80},start_s:nu
 const idSchema={type:"string",pattern:"^[0-9a-fA-F-]{36}$"};
 const sensorEventSchema=objectSchema({expected_sensor_dataset_id:idSchema,kind:{type:"string",enum:["marker","interval","departure","arrival","station","door","note"]},start_s:numeric(0),end_s:numeric(0),label:{type:"string",maxLength:120},station:{type:"string",maxLength:100}},["expected_sensor_dataset_id","kind","start_s","label"]);
 const sensorDeleteSchema=objectSchema({expected_sensor_dataset_id:idSchema,id:idSchema},["expected_sensor_dataset_id","id"]);
-const sensorNames=new Set(["get_sensor_info","inspect_sensor_window","read_sensor_samples","get_field_notes","list_sensor_events","create_sensor_event","delete_sensor_event"]);
+const sensorNames=new Set(["get_geo_info","read_geo_positions","match_geo_stops","get_sensor_info","inspect_sensor_window","read_sensor_samples","get_field_notes","list_sensor_events","create_sensor_event","delete_sensor_event"]);
 const tools=[
+ tool("get_geo_info","Check whether GPS coordinates are separately authorized for the current SensorData dataset."),
+ tool("read_geo_positions","Read up to 240 GPS fixes with coordinates, accuracy, speed and audio-aligned times. Requires separate owner authorization.",objectSchema({start_s:numeric(0),end_s:numeric(0),limit:{type:"integer",minimum:1,maximum:240}},["start_s","end_s"])),
+ tool("match_geo_stops","Read candidate GTFS stop matches for annotated arrivals, with distances. Separate GPS authorization required. Does not edit human events."),
  tool("get_sensor_info","Read the explicitly shared SensorData dataset identity, clock offset, available sensor channels and units. No location or network identifiers."),
  tool("inspect_sensor_window","Calculate min, max, mean, standard deviation and sample count per sensor axis within an audio-time interval. Native samples; no interpolation.",sensorWindow),
  tool("read_sensor_samples","Read at most 240 evenly decimated raw sensor samples with audio-aligned times. No interpolation. Use inspect_sensor_window for full-window statistics.",objectSchema({...sensorWindow.properties,limit:{type:"integer",minimum:1,maximum:240}},sensorWindow.required)),
@@ -88,7 +91,7 @@ function batchArgs(name,a){
  return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
 }
 function argsValid(name,a){
- if(sensorNames.has(name)){const schema=tools.find(t=>t.name===name).inputSchema;if(!validSchema(a,schema))return false;if(name==="inspect_sensor_window"||name==="read_sensor_samples")return a.end_s>a.start_s;if(name==="create_sensor_event")return a.end_s===undefined||a.end_s>=a.start_s;return true}
+ if(sensorNames.has(name)){const schema=tools.find(t=>t.name===name).inputSchema;if(!validSchema(a,schema))return false;if(name==="inspect_sensor_window"||name==="read_sensor_samples"||name==="read_geo_positions")return a.end_s>a.start_s;if(name==="create_sensor_event")return a.end_s===undefined||a.end_s>=a.start_s;return true}
  if(writeNames.has(name)&&a&&Object.hasOwn(a,"expected_recording_id")){if(typeof a.expected_recording_id!=="string"||!/^[0-9a-fA-F-]{36}$/.test(a.expected_recording_id))return false;const {expected_recording_id,...rest}=a;a=rest}
  if(name==="manage_workflow"){
   if(!validSchema(a,workflowSchema))return false;
