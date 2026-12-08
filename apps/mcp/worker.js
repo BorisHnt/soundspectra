@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.8.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.9.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, REMEMBER_TTL=30*24*60*60*1000, ACCESS_TTL=15*60*1000, TRUSTED_EXPIRES=253402300799000, CODE_TTL=120000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -21,7 +21,9 @@ const freqSchema={type:"array",minItems:1,maxItems:8,uniqueItems:true,items:nume
 const scanProps={start_s:numeric(0),end_s:numeric(0),frequencies_hz:freqSchema,tolerance_hz:numeric(3,100),step_s:numeric(.05,5),min_dbfs:numeric(-100,0),min_contrast_db:numeric(0,40),min_bands:{type:"integer",minimum:1,maximum:8},min_duration_s:numeric(.1,120),max_duration_s:numeric(.1,180),max_gap_s:numeric(0,3),max_events:{type:"integer",minimum:1,maximum:80}};
 const annotationProps={type:{type:"string",enum:["time_marker","interval","rectangle","ellipse"]},time_s:numeric(0),operation:{type:"string",enum:["ADD","SUB","AND"]},...regionProps,label:{type:"string",maxLength:100}};
 const batchTools=new Set(["scan_frequency","find_similar_sounds","inspect_regions_batch"]);
+const reportStages=["IDLE","CURIOUS","FOCUSED","REFLECTING","UNCERTAIN","DISCOVERY","RESOLVED"];
 const tools=[
+ {...tool("report_analysis_stage","Set a temporary visual indicator for an explicitly declared analysis workflow stage in the paired browser. Use sparingly between real operations, not for hidden reasoning or simulated activity. No recording or annotation changes. Stage resets after hold_s (default 5, max 15) or the next MCP operation; COMPUTING and ERROR are automatic.",objectSchema({stage:{type:"string",enum:reportStages},hold_s:numeric(1,15)},["stage"])),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false,idempotentHint:false}},
  tool("get_session_info","Read the explicitly paired SoundSpectra browser session and its current capabilities."),
  tool("get_audio_info","Read decoded audio metadata, not audio bytes. Filenames are not shared."),
  tool("list_annotations","Read up to 100 time markers and mask bounds, including authorized human and AI annotation names and provenance; no raw audio."),
@@ -71,6 +73,7 @@ function batchArgs(name,a){
  return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
 }
 function argsValid(name,a){
+ if(name==="report_analysis_stage")return validSchema(a,tools.find(t=>t.name===name).inputSchema);
  if(batchTools.has(name)||name==="create_annotations_batch")return batchArgs(name,a);
  if(!a||typeof a!=="object"||Array.isArray(a))return false;
  const keys=Object.keys(a),only=ks=>keys.every(k=>ks.includes(k)),id=()=>typeof a.id==="string"&&/^[0-9a-f-]{36}$/i.test(a.id),label=()=>a.label===undefined||typeof a.label==="string"&&a.label.length<=100,op=()=>["ADD","SUB","AND"].includes(a.operation),time=()=>Number.isFinite(a.time_s)&&a.time_s>=0,region=()=>["start_s","end_s","frequency_min_hz","frequency_max_hz"].every(k=>Number.isFinite(a[k]))&&a.start_s>=0&&a.end_s>a.start_s&&a.frequency_min_hz>=0&&a.frequency_max_hz>a.frequency_min_hz;
