@@ -1,4 +1,4 @@
-# SoundSpectraMCP 0.7.0
+# SoundSpectraMCP 0.8.0
 
 Remote endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/mcp
 Public health endpoint: https://soundspectramcp.boris-hanicotte.workers.dev/health
@@ -68,6 +68,16 @@ AUTO only (OAuth scope `spectra:write` plus `spectra:read` and explicit AUTO bro
 Human annotations cannot be changed or deleted by the MCP. All AI annotation changes are local and marked `source: ai`.
 
 ASSIST exposes eight read tools; AUTO with the write scope exposes all twelve tools. Single in-flight tool per session, bounded request/response sizes, 12-second browser tool timeout. Pairing is rate limited by IP (5/min); MCP traffic 120/min. Origin allowlist: https://borishnt.github.io. Origin validation is defense in depth, not identity verification. Random independent owner/client secrets, hashed at rest; no reconnect replay.
+
+
+## Batch spectral analysis (MCP 0.8.0)
+
+- `scan_frequency`: 1–8 target frequencies, optional time range, step (default 0.25 s), tolerance, peak/contrast thresholds, minimum number of matching bands and event duration. Local 8192-point Hann FFT; at most 4096 sampled frames and 80 returned candidate episodes. Inspect `actual_step_s` and `truncated`.
+- `find_similar_sounds`: reference mask ID; infers prominent tonal peaks from its bounding box or accepts explicit target frequencies. Matches local spectral contrast and relative peak amplitudes, allowing a common level shift; duration and shape tolerances configurable. Reference excluded by default. Heuristic similarity, not confidence probability; not general audio recognition or exhaustive full-resolution matching.
+- `inspect_regions_batch`: 1–24 regions, identical time bounds share one FFT (UI FFT size, up to 180 sampled frames per distinct time range). Returns ordered summaries and per-region errors.
+- `create_annotations_batch`: AUTO only, 1–60 markers or masks, validate all before mutation and update browser/IndexedDB once. Existing total limits (1000 markers, 32 masks) remain, human annotations protected. No raw audio uploaded.
+
+Example for MUCA metro door tones: `scan_frequency({frequencies_hz:[322,645,973],tolerance_hz:15,step_s:0.25,min_bands:2,min_contrast_db:5,min_dbfs:-45,min_duration_s:1.5,max_duration_s:4.5,max_gap_s:0.5})`. Inspect the candidates before creating markers and masks in a single batch. Parameters are provisional, not validated classifier thresholds. A scan may need smaller time ranges for very long files, slow devices or highly detailed searches. Browser analysis time budget 40 s, server timeout 45 s for the three read batch tools. The FFT worker caches twiddle factors and bit reversal indices. Standard MCP calls retain their original timeout.
 
 ## Deployment
 
