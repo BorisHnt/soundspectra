@@ -33,8 +33,10 @@ const sensorDeleteSchema=objectSchema({expected_sensor_dataset_id:idSchema,id:id
 const sensorNames=new Set(["get_geo_info","read_geo_positions","match_geo_stops","get_sensor_info","inspect_sensor_window","read_sensor_samples","get_field_notes","list_sensor_events","create_sensor_event","delete_sensor_event","get_sensor_alignment","set_sensor_alignment"]);
 const bankOptions={expected_recording_id:idSchema,annotation_ids:{type:"array",minItems:1,maxItems:1256,items:idSchema,uniqueItems:true},marker_radius_s:numeric(.05,10)};
 const vsPage={recording_id:idSchema,offset:{type:"integer",minimum:0,maximum:100000},limit:{type:"integer",minimum:1,maximum:40}};
-const vsNames=new Set(["vs_get_sessions","vs_list_annotations","vs_list_stops","vs_compare_channels","vs_compare_events","vs_inspect_clip","vs_compare_stations","vs_get_morph"]);
+const vsNames=new Set(["vs_get_sessions","vs_list_annotations","vs_list_stops","vs_compare_channels","vs_compare_events","vs_inspect_clip","vs_compare_stations","vs_get_morph","vs_read_morph_segments","vs_read_geo_positions"]);
 const tools=[
+ tool("vs_read_morph_segments","Read paginated synthetic speed feature segments for a generated variant. These are not real observations.",objectSchema({variant_id:{type:"string",maxLength:40},offset:vsPage.offset,limit:{type:"integer",minimum:1,maximum:8}},["variant_id"])),
+ tool("vs_read_geo_positions","Read a bounded sample of GPS fixes in an explicitly shared archive. Native sensor or aligned audio clock.",objectSchema({recording_id:idSchema,start_s:sensorTime,end_s:sensorTime,clock:sensorClock,limit:{type:"integer",minimum:1,maximum:240}},["recording_id","start_s","end_s"])),
  tool("vs_get_sessions","List archives explicitly shared from the open VS comparison tab. Read-only metadata; main lab AI AUTO must be active."),
  tool("vs_list_annotations","Read paginated annotations from a specific shared VS archive. Human and AI provenance retained.",objectSchema({...vsPage,source:{type:"string",enum:["human","ai","all"]},kind:{type:"string",maxLength:100}},["recording_id"])),
  tool("vs_list_stops","Read paginated GNSS immobilisations, nearest GTFS station, acoustic evidence and approach hypotheses for a shared archive.",objectSchema(vsPage,["recording_id"])),
