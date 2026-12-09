@@ -18,7 +18,7 @@ test("annotation styles infer legacy categories, preserve overrides, and resize 
 test("SensorData remote clocks support both sides of audio and protect native bounds",()=>{
  const sd=new Function(fs.readFileSync("sensor-data.js","utf8").replace(/^export /gm,"")+";return {validEvent,sampleWindow,windowStats}")();
  const Rack=new Function("validEvent","sampleWindow","windowStats",fs.readFileSync("sensor-rack.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"").replaceAll("import.meta.url",JSON.stringify("file:///sensor-rack.js"))+";return SensorRack")(sd.validEvent,sd.sampleWindow,sd.windowStats);
- const rack=Object.assign(Object.create(Rack.prototype),{id:"rec",data:{id:"sd",duration_s:10,positions:[{t_s:1,lat:43.2,lon:5.4}],channels:[{id:"pressure",stride:1,times:Float64Array.from([1,5,8]),values:Float32Array.from([991,992,993])}]},share:true,pending:false,drag:null,geo:{share:true,route:"B1",matches:[],excluded:new Set()},host:{recordingId:()=>"rec",duration:()=>3},offset:-4,scale:1,events:[],save(){},render(){},notes:""});
+ let authorized=true;const rack=Object.assign(Object.create(Rack.prototype),{id:"rec",data:{id:"sd",duration_s:10,positions:[{t_s:1,lat:43.2,lon:5.4}],channels:[{id:"pressure",stride:1,times:Float64Array.from([1,5,8]),values:Float32Array.from([991,992,993])}]},pending:false,drag:null,geo:{get share(){return authorized},route:"B1",matches:[],excluded:new Set()},host:{recordingId:()=>"rec",duration:()=>3,autoAuthorized:()=>authorized},offset:-4,scale:1,events:[],save(){},render(){},notes:""});
  const read=(name,args)=>rack.remote(name,args,"auto");
  assert.equal(read("get_sensor_info",{}).audio_aligned_start_s,-4);
  const p=read("read_geo_positions",{clock:"sensor",start_s:0,end_s:3}).positions[0];assert.equal(p.t_s,1);assert.equal(p.audio_time_s,-3);
@@ -30,7 +30,7 @@ test("SensorData remote clocks support both sides of audio and protect native bo
  assert.equal(read("create_sensor_event",{...args,start_s:4}).sensor_start_s,8);
  assert.throws(()=>read("create_sensor_event",{...args,clock:"sensor",start_s:11}),/Invalid event/);
  assert.throws(()=>read("read_geo_positions",{clock:"sensor",start_s:-1,end_s:1}),/bounds/);
- rack.geo.share=false;assert.throws(()=>read("read_geo_positions",{start_s:-4,end_s:-1}),/authorization/);
+ authorized=false;assert.equal(read("get_sensor_info",{}).available,false);assert.equal(read("get_geo_info",{}).available,false);assert.throws(()=>read("read_geo_positions",{start_s:-4,end_s:-1}),/not authorized/);
 });
 
 test("sound bank preserves temporal crops, provenance, PCM16 and ZIP CRC",async()=>{

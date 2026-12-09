@@ -21,3 +21,19 @@ export async function loadSensorState(id){if(!id)return null;const db=await open
 export function loadSensorOriginal(id,datasetId){if(!id||!datasetId)return Promise.resolve(null);return action("readonly",s=>s.get("sensor-original:"+id)).then(x=>x?.datasetId===datasetId&&x.file instanceof Blob?x:null)}
 export async function saveSensorState(id,state,original=null){if(!id||!state.data?.id)throw Error("Recording and dataset IDs required");const db=await open();await new Promise((resolve,reject)=>{const t=db.transaction(STORE,"readwrite"),s=t.objectStore(STORE),m=s.get("sensor:"+id);m.onsuccess=()=>{const {data,...meta}=state;if(m.result?.datasetId!==data.id){s.put(data,"sensor-data:"+id);s.delete("sensor-original:"+id)}if(original instanceof Blob)s.put({datasetId:data.id,file:original,name:original.name||"sensor-original",lastModified:original.lastModified??null},"sensor-original:"+id);s.put({...meta,datasetId:data.id},"sensor:"+id)};t.oncomplete=resolve;t.onabort=()=>reject(t.error||Error("Sensor cache write aborted"));t.onerror=()=>reject(t.error)})}
 export async function clearSensorState(id){if(!id)return;const db=await open();await new Promise((resolve,reject)=>{const t=db.transaction(STORE,"readwrite"),s=t.objectStore(STORE);s.delete("sensor:"+id);s.delete("sensor-data:"+id);s.delete("sensor-original:"+id);t.oncomplete=resolve;t.onabort=()=>reject(t.error||Error("Sensor cache clear aborted"));t.onerror=()=>reject(t.error)})}
+
+// Restore a validated CompleteTrip atomically. Existing complete sessions win on ID
+// collision: reopening them never overwrites newer local annotations.
+export async function saveImportedTrip(trip){
+ const {id,label,audio,state:restored,sensor,sensorOriginal}=trip,db=await open();
+ return new Promise((resolve,reject)=>{const t=db.transaction(STORE,"readwrite"),s=t.objectStore(STORE),old=s.get("recording"),state=s.get("state"),arch=s.get("archive:"+id),archAudio=s.get("audio:"+id);let outcome="imported";
+ archAudio.onsuccess=()=>{const r=old.result;
+ if(r?.id===id){outcome="existing";return}
+ if(arch.result&&archAudio.result instanceof Blob){outcome="existing";archiveActive(s,r,state.result);const {state:v,hasAudio,size,archived_at,...meta}=arch.result;s.put({...meta,file:archAudio.result},"recording");if(v?.id===id)s.put(v,"state");else s.delete("state");s.delete("archive:"+id);s.delete("audio:"+id);return}
+ // A legacy archive without audio is kept independently, rather than overwritten.
+ if(arch.result){const legacyId=crypto.randomUUID();const a=arch.result;s.put({...a,id:legacyId,label:(a.label||a.name||"Trip")+" (legacy annotations)",state:a.state?{...a.state,id:legacyId}:null},"archive:"+legacyId);s.delete("archive:"+id)}
+ archiveActive(s,r,state.result);s.put({id,label,file:audio,name:audio.name,lastModified:audio.lastModified,created_at:new Date().toISOString()},"recording");s.put({...restored,id},"state");
+ for(const key of ["sensor:","sensor-data:","sensor-original:"])s.delete(key+id);
+ if(sensor){const {data,...meta}=sensor;s.put(data,"sensor-data:"+id);s.put({...meta,datasetId:data.id},"sensor:"+id);if(sensorOriginal)s.put({datasetId:data.id,file:sensorOriginal,name:sensorOriginal.name,lastModified:sensorOriginal.lastModified},"sensor-original:"+id)}
+ };t.oncomplete=()=>resolve(outcome);t.onabort=()=>reject(t.error||Error("CompleteTrip transaction aborted"));t.onerror=()=>reject(t.error)})
+}
