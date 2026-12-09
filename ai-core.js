@@ -46,7 +46,7 @@ export class PlasmaCore{
   if(state!=="OFFLINE"&&!Object.hasOwn(CORE_PROFILES,state))throw Error("Unknown AI Core state");
   const old=this.state;this.state=state;
   this.canvas.dataset.state=state;this.canvas.dataset.source=source;
-  this.canvas.setAttribute("aria-label","AI Core: "+state);this.canvas.title="AI CORE / "+state+" / "+(source==="reported"?"DECLARED WORK STAGE":"MCP ACTIVITY");
+  this.canvas.setAttribute("aria-label","AI Core: "+state);this.canvas.title="AI CORE / "+state+" / "+(source==="reported"?"DECLARED WORK STAGE":source==="local"?"LOCAL COMPARISON":"MCP ACTIVITY");
   if(state==="OFFLINE"){this.stop();this.clear();return}
   this.target=profile(state);
   if(old==="OFFLINE")this.current=profile(state);
