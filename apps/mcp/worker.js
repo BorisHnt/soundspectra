@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.21.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.22.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, REMEMBER_TTL=30*24*60*60*1000, ACCESS_TTL=15*60*1000, TRUSTED_EXPIRES=253402300799000, CODE_TTL=120000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -32,7 +32,18 @@ const sensorEventSchema=objectSchema({expected_sensor_dataset_id:idSchema,kind:{
 const sensorDeleteSchema=objectSchema({expected_sensor_dataset_id:idSchema,id:idSchema},["expected_sensor_dataset_id","id"]);
 const sensorNames=new Set(["get_geo_info","read_geo_positions","match_geo_stops","get_sensor_info","inspect_sensor_window","read_sensor_samples","get_field_notes","list_sensor_events","create_sensor_event","delete_sensor_event","get_sensor_alignment","set_sensor_alignment"]);
 const bankOptions={expected_recording_id:idSchema,annotation_ids:{type:"array",minItems:1,maxItems:1256,items:idSchema,uniqueItems:true},marker_radius_s:numeric(.05,10)};
+const vsPage={recording_id:idSchema,offset:{type:"integer",minimum:0,maximum:100000},limit:{type:"integer",minimum:1,maximum:40}};
+const vsNames=new Set(["vs_get_sessions","vs_list_annotations","vs_list_stops","vs_compare_channels","vs_compare_events","vs_inspect_clip","vs_compare_stations","vs_get_morph"]);
 const tools=[
+ tool("vs_get_sessions","List archives explicitly shared from the open VS comparison tab. Read-only metadata; main lab AI AUTO must be active."),
+ tool("vs_list_annotations","Read paginated annotations from a specific shared VS archive. Human and AI provenance retained.",objectSchema({...vsPage,source:{type:"string",enum:["human","ai","all"]},kind:{type:"string",maxLength:100}},["recording_id"])),
+ tool("vs_list_stops","Read paginated GNSS immobilisations, nearest GTFS station, acoustic evidence and approach hypotheses for a shared archive.",objectSchema(vsPage,["recording_id"])),
+ tool("vs_compare_channels","Compare native sensor summary statistics across shared archives, optionally filter by channel ID.",objectSchema({channel:{type:"string",maxLength:100}})),
+ tool("vs_compare_events","Compare annotation counts and duration statistics across shared archives. Human and AI separated.",objectSchema({source:{type:"string",enum:["human","ai","all"]},kind:{type:"string",maxLength:100}})),
+ tool("vs_inspect_clip","Compute sampled local FFT bands and peaks for one exported SoundBank clip in a shared VS archive. No raw samples.",objectSchema({recording_id:idSchema,annotation_id:idSchema},["recording_id","annotation_id"])),
+ tool("vs_compare_stations","Compare all matching named station occurrences across shared VS archives, paginated by station name.",objectSchema({station:{type:"string",maxLength:300},offset:vsPage.offset,limit:vsPage.limit})),
+ tool("vs_get_morph","Read a page of synthetic feature-space interpolation variants explicitly generated in VS. Not real journeys, not raw audio.",objectSchema({offset:vsPage.offset,limit:{type:"integer",minimum:1,maximum:8}})),
+
  tool("get_sound_bank_manifest","Read a paginated clip manifest for the active recording, including provenance and temporal/frequency bounds. No audio bytes. ADD selections use their temporal bounds; point markers use ± marker_radius_s (default 1).",objectSchema({...bankOptions,offset:{type:"integer",minimum:0,maximum:1256},limit:{type:"integer",minimum:1,maximum:40}})),
  tool("export_sound_bank","Request a ZIP download on the paired computer: PCM16 mono WAV clips, manifest.json and report.md. Requires the existing AI AUTO authorization. Does not transfer files to the MCP client. Poll get_sound_bank_status for completion.",objectSchema(bankOptions,["expected_recording_id"]),true),
  tool("get_sound_bank_report","Read a paginated Markdown report of exportable clips, with provenance, timings and filenames generated from annotation labels. No audio bytes.",objectSchema({...bankOptions,offset:{type:"integer",minimum:0,maximum:1256},limit:{type:"integer",minimum:1,maximum:40}})),
@@ -100,7 +111,7 @@ function batchArgs(name,a){
  if(a.start_s!==undefined&&a.end_s!==undefined&&a.end_s<=a.start_s)return false;
  return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
 }
-function argsValid(name,a){
+function argsValid(name,a){if(vsNames.has(name))return validSchema(a,tools.find(t=>t.name===name).inputSchema);
  if(name==="list_annotations")return validSchema(a,tools.find(t=>t.name===name).inputSchema);
  if(["get_sound_bank_manifest","get_sound_bank_report","export_sound_bank","export_complete_trip"].includes(name))return validSchema(a,tools.find(t=>t.name===name).inputSchema);
  if(sensorNames.has(name)){const schema=tools.find(t=>t.name===name).inputSchema;if(!validSchema(a,schema))return false;if(name==="inspect_sensor_window"||name==="read_sensor_samples"||name==="read_geo_positions")return a.end_s>a.start_s;if(name==="create_sensor_event")return a.end_s===undefined||a.end_s>=a.start_s;return true}
@@ -233,14 +244,14 @@ export class BrowserSession extends DurableObject {
   return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"soundspectra-v1"}});
  }
  async executeTool(secret,name,args,privateLink=false){
-  const mode=await this.clientMode(secret,privateLink);if(!mode)return {auth:false};const state=await this.ctx.storage.get("session");if(!state||!!state.trusted!==privateLink)return {auth:false};if(writeNames.has(name)&&mode!=="auto")return {auth:true,result:toolError("AUTO write permission required.")};
+  const mode=await this.clientMode(secret,privateLink);if(!mode)return {auth:false};const state=await this.ctx.storage.get("session");if(!state||!!state.trusted!==privateLink)return {auth:false};if((writeNames.has(name)||vsNames.has(name))&&mode!=="auto")return {auth:true,result:toolError("AUTO write permission required.")};
   const socket=this.ctx.getWebSockets("browser").find(s=>s.readyState===1);
   if(!socket)return {auth:true,result:toolError("Paired browser is offline. Reopen or wait for SoundSpectra to reconnect.")};
   if(this.pending)return {auth:true,result:toolError("Another tool call is in progress. Retry later.")};
   const id=randomHex(16);
   return new Promise(resolve=>{
    const finish=result=>{if(this.pending?.id!==id)return;clearTimeout(this.pending.timer);this.pending=null;resolve({auth:true,result})};
-   const timer=setTimeout(()=>finish(toolError("Browser response timed out.")),batchTools.has(name)?45000:12000);
+   const timer=setTimeout(()=>finish(toolError("Browser response timed out.")),(batchTools.has(name)||vsNames.has(name))?45000:12000);
    this.pending={id,socket,finish,timer};
    try{socket.send(JSON.stringify({type:"tool",id,name,args,mode}))}catch{finish(toolError("Browser disconnected."))}
   });
@@ -305,7 +316,7 @@ export default {async fetch(req,env){
  const ok=result=>json({jsonrpc:"2.0",id:q.id,result}),err=(code,message)=>json({jsonrpc:"2.0",id:q.id,error:{code,message}});
  if(q.method==="initialize")return ok({protocolVersion:PROTOCOLS.includes(q.params?.protocolVersion)?q.params.protocolVersion:PROTOCOLS[0],capabilities:{tools:{}},serverInfo:{name:NAME,version:VERSION},instructions:privateMatch?"Private SoundSpectra link. New AI AUTO links are authorized directly by the owner at creation; legacy unapproved links require explicit owner activation or legacy code approval. No recording access before approval. The credential survives browser disconnects; check pairing_status and get_audio_info after reconnection. ASSIST reads; AUTO permits bounded annotation edits. Never expose the private endpoint.":"Revocable SoundSpectra session. ASSIST is read-only. AUTO permits bounded annotation edits; no raw audio or filenames. Browser must remain connected."});
  if(q.method==="ping")return ok({});
- if(q.method==="tools/list"){const available=tools.filter(t=>mode==="auto"||!writeNames.has(t.name));return ok({tools:privateMatch?[...trustedTools,...available].map(noAuthTool):available})}
+ if(q.method==="tools/list"){const available=tools.filter(t=>mode==="auto"||(!writeNames.has(t.name)&&!vsNames.has(t.name)));return ok({tools:privateMatch?[...trustedTools,...available].map(noAuthTool):available})}
  if(q.method==="tools/call"){const name=q.params?.name,args=q.params?.arguments??{};if(privateMatch){if(name==="pairing_status"){if(!argsValid(name,args))return err(-32602,"Invalid arguments");return ok({content:[{type:"text",text:JSON.stringify({approved:trust.approved,pending:trust.pending,mode:trust.mode,online:trust.online})}]})}if(name==="authenticate"){if(!args||Object.keys(args).length!==1||typeof args.code!=="string"||!/^[0-9]{8}$/.test(args.code))return err(-32602,"Expected eight-digit code");const result=await stub.submitCode(p.secret,args.code);return ok(!result||result.error?toolError(result?.error||"Link unavailable"):{content:[{type:"text",text:JSON.stringify(result)}]})}if(!trust.approved)return ok(toolError("Private link not approved. Ask the owner to activate AI AUTO in SoundSpectra. Legacy code approval is also supported."))}if(!tools.some(t=>t.name===name)||!argsValid(name,args))return err(-32602,"Invalid tool or arguments");const r=await stub.executeTool(p.secret,name,args,!!privateMatch);return r.auth?ok(r.result):privateMatch?json({error:"Not found"},404):json({error:"Expired token"},401,challengeHeader)}
  return err(-32601,"Method not found");
 }};
