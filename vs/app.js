@@ -37,9 +37,48 @@ $("shareVS").onclick=()=>{if(!window.opener||window.opener.closed||!trips.length
 const settings=()=>({station_radius_m:Number($("radius").value),prefer_later:$("later").checked});
 const runVSTool=createVSTools(trips,{inspectClip:async(t,clip)=>{if(busy||measuring)throw Error("VS local analysis busy");const gen=generation;measuring=true;try{const result=await spectrum(t,clip);if(gen!==generation)throw Error("VS archives changed");return result}finally{measuring=false}},getMorph:()=>morph,getSettings:settings});
 serveVS(()=>shared&&!busy&&!!trips.length,runVSTool,state=>coreState(state,state!=="COMPUTING"),()=>shareRevision);
-function resetMorph(){morph=null;$("morphRows").replaceChildren();$("morphStatus").textContent="";$("exportMorph").disabled=true;const c=$("morphPlot");c.getContext("2d").clearRect(0,0,c.width,c.height)}
+function resetMorph(){morph=null;$("morphRows").replaceChildren();$("morphStatus").textContent="";$("exportMorph").disabled=true;const c=$("morphPlot");c.style.height="360px";delete c.dataset.profileCount;delete c.dataset.originalCount;delete c.dataset.pixelRatio;c.getContext("2d").setTransform(1,0,0,1,0,0);c.getContext("2d").clearRect(0,0,c.width,c.height)}
 function renderMorphSelectors(){const list=trips.filter(t=>t.sensor?.positions.length).map(t=>[t.id,t.label]);const a=$("morphA"),b=$("morphB"),av=a.value,bv=b.value;opts(a,list,av);opts(b,list,bv);if(a.value===b.value&&list.length>1)b.selectedIndex=1;$("generateMorph").disabled=list.length<2}
-function drawMorph(){const c=$("morphPlot"),ctx=c.getContext("2d"),W=c.width,H=c.height;ctx.clearRect(0,0,W,H);if(!morph)return;const rows=morph.variants,step=Math.min(23,200/Math.max(1,rows.length-1)),peak=rows.reduce((m,v)=>v.segments.reduce((n,s)=>s.speed_m_s.reduce((p,x)=>Number.isFinite(x)?Math.max(p,x):p,n),m),1);ctx.font="12px monospace";for(let i=rows.length-1;i>=0;i--){const v=rows[i],y0=H-35-i*step;ctx.strokeStyle="rgba(104,199,187,.16)";ctx.beginPath();ctx.moveTo(48+i*6,y0);ctx.lineTo(W-48+i*6,y0);ctx.stroke();ctx.strokeStyle=i===Math.floor(rows.length/2)?"#e5c983":"#8dbd83";ctx.lineWidth=i===Math.floor(rows.length/2)?2:1.2;ctx.beginPath();let started=false;for(const s of v.segments){for(let k=0;k<64;k++){const x=48+(W-48-rows.length*6-65)*(s.start_s+s.dwell_s+s.moving_s*k/63)/v.duration_s+i*6,val=s.speed_m_s[k];if(val===null){started=false;continue}const y=y0-val/peak*90;if(!started)ctx.moveTo(x,y);else ctx.lineTo(x,y);started=true}started=false}ctx.stroke();ctx.fillStyle="#a5bba8";ctx.fillText(String(Math.round(v.weight*100))+"%",6,y0)}ctx.fillStyle="#9baa9b";ctx.fillText("Synthetic GNSS speed · normalized journey time",48,18)}
+// Keep measured source points separate from the synthetic profiles. Time is
+// normalized within the displayed source scope; gaps are never interpolated here.
+function sourceMorphRow(t,index,full){
+ const ranges=full?[{start:0,end:t.sensor.duration}]:morph.source_ranges.map(r=>({start:index===0?r.a_start_s:r.b_start_s,end:index===0?r.a_end_s:r.b_end_s}));
+ const duration=ranges.reduce((n,r)=>n+Math.max(0,r.end-r.start),0),lines=[];let cursor=0;
+ for(const r of ranges){let line=[],last=null;const flush=()=>{if(line.length)lines.push(line);line=[];last=null};
+  for(const p of t.sensor.positions){if(p.t_s<r.start)continue;if(p.t_s>r.end)break;const speed=p.speed_m_s;if(!Number.isFinite(speed)||speed<0){flush();continue}if(last!==null&&p.t_s-last>6)flush();line.push([(cursor+p.t_s-r.start)/Math.max(duration,1e-9),speed]);last=p.t_s}
+  flush();cursor+=r.end-r.start}
+ return {label:index===0?"A / ORIGINAL":"B / ORIGINAL",sub:t.label+" · "+time(duration),weight:index,source:true,color:index===0?"#68c7bb":"#f49b67",lines};
+}
+function syntheticMorphRow(v){const lines=[];for(const s of v.segments){let line=[];const flush=()=>{if(line.length)lines.push(line);line=[]};const duration=Math.max(v.duration_s,1e-9);
+ // Station dwell is explicitly synthetic zero-speed time, not measured data.
+ lines.push([[s.start_s/duration,0],[(s.start_s+s.dwell_s)/duration,0]]);
+ for(let k=0;k<s.speed_m_s.length;k++){const val=s.speed_m_s[k];if(!Number.isFinite(val)){flush();continue}line.push([(s.start_s+s.dwell_s+s.moving_s*k/Math.max(1,s.speed_m_s.length-1))/duration,Math.max(0,val)])}flush()}
+ return {label:"M"+String(v.id.split("-").pop()).padStart(2,"0")+" / "+fmt(v.weight*100,1)+"%",sub:time(v.duration_s)+" · SYNTHETIC",weight:v.weight,source:false,color:"#b9d49e",lines}
+}
+function drawMorph(){
+ const c=$("morphPlot"),ctx=c.getContext("2d");if(!morph){c.style.height="360px";ctx.clearRect(0,0,c.width,c.height);return}
+ const a=trips.find(t=>t.id===morph.parents[0].id),b=trips.find(t=>t.id===morph.parents[1].id);if(!a||!b)return;
+ const full=$("morphOriginalScope").value==="full",rows=[sourceMorphRow(a,0,full),...morph.variants.map(syntheticMorphRow),sourceMorphRow(b,1,full)];
+ const spacing=Number($("morphSpacing").value),W=Math.max(280,Math.floor(c.clientWidth||c.parentElement.clientWidth)),H=78+rows.length*spacing;
+ // Bound backing-store memory for very tall displays while preserving CSS geometry.
+ const dpr=Math.max(1,Math.min(window.devicePixelRatio||1,3,Math.sqrt(24000000/(W*H))));c.style.height=H+"px";c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);ctx.setTransform(c.width/W,0,0,c.height/H,0,0);
+ c.dataset.profileCount=String(rows.length);c.dataset.originalCount="2";c.dataset.pixelRatio=String(dpr);
+ const left=W<600?94:175,right=30,top=44,plotW=Math.max(80,W-left-right),amp=Math.min(68,spacing-28);
+ let peak=1;for(const row of rows)for(const line of row.lines)for(const p of line)peak=Math.max(peak,p[1]);peak=Math.ceil(peak/5)*5;
+ ctx.font="11px monospace";ctx.fillStyle="#9baa9b";ctx.fillText("GNSS SPEED / m/s",12,20);ctx.textAlign="right";ctx.fillText("COMMON SCALE 0–"+peak+" m/s",W-12,20);ctx.textAlign="left";
+ for(let j=0;j<=4;j++){const x=left+plotW*j/4;ctx.strokeStyle="rgba(104,199,187,.09)";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,H-28);ctx.stroke();ctx.fillStyle="#9baa9b";ctx.textAlign=j===0?"left":j===4?"right":"center";ctx.fillText((j*25)+"%",x,H-10)}ctx.textAlign="left";
+ rows.forEach((row,i)=>{const y0=top+(i+1)*spacing-12;
+  if(row.source){ctx.fillStyle=i===0?"rgba(104,199,187,.065)":"rgba(244,155,103,.065)";ctx.fillRect(0,y0-amp-9,W,amp+20)}
+  ctx.strokeStyle="rgba(104,199,187,.22)";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(left,y0);ctx.lineTo(left+plotW,y0);ctx.stroke();
+  ctx.strokeStyle=row.color;ctx.lineWidth=row.source?1.9:1.35;ctx.lineJoin="round";ctx.lineCap="round";
+  for(const line of row.lines){if(line.length===1){const [x,v]=line[0];ctx.fillStyle=row.color;ctx.fillRect(left+x*plotW,y0-v/peak*amp,1.5,1.5);continue}ctx.beginPath();line.forEach(([x,v],k)=>{const px=left+x*plotW,py=y0-v/peak*amp;k===0?ctx.moveTo(px,py):ctx.lineTo(px,py)});ctx.stroke()}
+  ctx.save();ctx.beginPath();ctx.rect(8,y0-36,left-16,40);ctx.clip();ctx.fillStyle=row.color;ctx.font="bold 11px monospace";ctx.fillText(row.label,12,y0-18);ctx.fillStyle="#9baa9b";ctx.font="10px monospace";ctx.fillText(row.sub,12,y0-4);ctx.restore()
+ });
+ $("morphPlotNote").textContent=full?"Original A/B show complete native GNSS recordings; synthetic rows cover only common matched segments. Each row is normalized to its own displayed duration. Gaps remain visible.":"Original A/B show native GNSS samples in the same common station-to-station segments as the synthetic variants. Each row is normalized to its own displayed duration. Gaps remain visible; synthetic dwell is shown at zero speed.";
+}
+$("morphSpacing").oninput=()=>{$("morphSpacingValue").textContent=$("morphSpacing").value+" px";drawMorph()};
+$("morphOriginalScope").onchange=drawMorph;
+let morphWidth=0;const morphObserver=new ResizeObserver(entries=>{const width=Math.round(entries[0].contentRect.width);if(width>0&&width!==morphWidth){morphWidth=width;drawMorph()}});morphObserver.observe($("morphPlot"));
 $("generateMorph").onclick=()=>{resetMorph();try{coreState("COMPUTING");const a=trips.find(t=>t.id===$("morphA").value),b=trips.find(t=>t.id===$("morphB").value);if(!a||!b)throw Error("Choose two source trips");morph=morphTrips(a,b,Number($("morphCount").value));drawMorph();table($("morphRows"),["Variant","B weight","Duration","Segments","Mean sample coverage"],morph.variants.map(v=>[v.id,fmt(v.weight*100,1)+"%",fmt(v.duration_s)+" s",v.segments.length,fmt(100*v.segments.reduce((sum,s)=>sum+s.coverage,0)/v.segments.length,1)+"%"]));$("morphStatus").textContent=morph.variants.length+" synthetic variants / "+morph.matched_stations.length+" ordered common stations. Not independent training or test observations.";$("exportMorph").disabled=false;coreState("RESOLVED",true)}catch(e){$("morphStatus").textContent=e.message;coreState("ERROR",true)}};
 for(const id of ["morphA","morphB","morphCount"])$(id).onchange=resetMorph;
 $("exportMorph").onclick=()=>{if(!morph)return;const url=URL.createObjectURL(new Blob([JSON.stringify(morph,null,2)],{type:"application/json"})),a=el("a");a.href=url;a.download="SoundSpectra-SYNTHETIC-morph.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};renderSharing();renderMorphSelectors();
