@@ -1,5 +1,5 @@
 // Local sound-bank export. Temporal crops of channel 1, no spectral filtering.
-const enc=new TextEncoder(),MAX_BYTES=256*1024*1024,MAX_CLIPS=200,MAX_SECONDS=120;
+const enc=new TextEncoder(),MAX_BYTES=256*1024*1024,MAX_CLIPS=1256,MAX_SECONDS=120;
 const safe=s=>String(s||"unlabelled").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9_-]+/g,"_").replace(/^_+|_+$/g,"").slice(0,60)||"unlabelled";
 export function planClips(annotations,source,options={}){
  const radius=options.marker_radius_s??1;if(!Number.isFinite(radius)||radius<.05||radius>10)throw Error("Marker radius must be 0.05–10 s");
@@ -14,7 +14,7 @@ export function planClips(annotations,source,options={}){
  const size=44+(last-first)*2;bytes+=size;
  clips.push({annotation_id:a.id,label:a.label||"",category:a.category||"other",source:a.source||"human",type:a.type,operation:a.operation??null,start_s:first/source.sampleRate,end_s:last/source.sampleRate,annotation_start_s:a.time_s??a.start_s,annotation_end_s:a.time_s??a.end_s,frequency_min_hz:a.frequency_min_hz??null,frequency_max_hz:a.frequency_max_hz??null,first_sample:first,last_sample_exclusive:last,byte_length:size,path:"clips/"+safe(a.category)+"/"+safe(a.label)+"_"+a.id+".wav"});
  }
- if(clips.length>MAX_CLIPS||bytes>MAX_BYTES)throw Error("Export limit: 200 clips / 256 MiB PCM. Select a smaller batch.");
+ if(clips.length>MAX_CLIPS||bytes>MAX_BYTES)throw Error("Export limit: 1256 clips / 256 MiB PCM. Select a smaller batch.");
  return {clips,skipped,estimated_audio_bytes:bytes,marker_radius_s:radius}
 }
 export async function encodeClip(source,clip,check=()=>true){

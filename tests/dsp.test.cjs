@@ -69,3 +69,10 @@ test("MCP alignment persists native clock mapping, rejects stale writes and pres
  await assert.rejects(rack.remote("set_sensor_alignment",{...current,expected_sensor_dataset_id:"wrong"},"auto"),/matching/);
  authorized=false;assert.throws(()=>rack.remote("set_sensor_alignment",current,"auto"),/not authorized/);
 });
+
+test("Expanded mask capacity supports more than 200 SoundBank clips",()=>{
+ const {planClips}=new Function(fs.readFileSync("sound-bank.js","utf8").replace(/^export /gm,"")+";return {planClips}")();
+ const annotations=Array.from({length:256},(_,i)=>({id:"mask-"+i,type:"rectangle",operation:"ADD",start_s:i*.1,end_s:i*.1+.1,source:"human",frequency_min_hz:100,frequency_max_hz:200}));
+ const plan=planClips(annotations,{sampleRate:48000,length:48000*30});assert.equal(plan.clips.length,256);assert.equal(plan.skipped.length,0);
+ const src=fs.readFileSync("app.js","utf8"),restore=fs.readFileSync("trip-import.js","utf8");assert.match(src,/shapes\.length>=256/);assert.match(src,/shapes\.length\+gg\.length>256/);assert.match(restore,/shapes\.length<=256/);assert.match(restore,/arr\(s\.annotations,1256\)/);
+});
