@@ -76,3 +76,14 @@ test("Expanded mask capacity supports more than 200 SoundBank clips",()=>{
  const plan=planClips(annotations,{sampleRate:48000,length:48000*30});assert.equal(plan.clips.length,256);assert.equal(plan.skipped.length,0);
  const src=fs.readFileSync("app.js","utf8"),restore=fs.readFileSync("trip-import.js","utf8");assert.match(src,/shapes\.length>=256/);assert.match(src,/shapes\.length\+gg\.length>256/);assert.match(restore,/shapes\.length<=256/);assert.match(restore,/arr\(s\.annotations,1256\)/);
 });
+
+test("VS detects station approaches independently, prefers later stops and preserves human evidence",()=>{
+ const {detectStops}=new Function(fs.readFileSync("vs/compare.js","utf8").replace(/^export /gm,"")+";return {detectStops}")();
+ const point=(t_s,lon,speed_m_s)=>({t_s,lat:43,lon,speed_m_s,accuracy_m:3});
+ const p=[point(0,5,0),point(2,5,0.02),point(4,5,0.04),point(6,5.0001,2),point(8,5.0002,0),point(10,5.0002,.04),point(12,5.0002,.02),point(14,5.0003,3),point(30,5.002,0),point(32,5.002,.01),point(34,5.0021,2)];
+ const stops=[{id:"s",name:"Test",lat:43,lon:5.0002}];
+ const a=detectStops(p,stops,[],0,1);assert.equal(a.length,3);assert.equal(a[0].status,"Approach probable");assert.equal(a[1].priority,"Later stop preferred");assert.equal(a[2].status,"Other probable");
+ const b=detectStops(p,stops,[{id:"h",kind:"Door opening",source:"human",start_s:1,end_s:2}],0,1);assert.equal(b[0].status,"Door confirmed");assert.equal(b[0].human,true);
+ const c=detectStops(p,stops,[],-10,1,{preferLater:false});assert.equal(c[0].status,"GPS candidate");assert.equal(c[0].audio_start_s,-10);
+ assert.equal(detectStops([point(0,5,0),point(20,5,0)],stops,[],0,1).length,0);
+});
