@@ -12,13 +12,13 @@ export async function requestVS(target,name,args){
   window.addEventListener("message",receive);try{target.postMessage({kind:"soundspectra-vs-request",nonce,name,args},location.origin)}catch(e){finish(e)}
  })
 }
-export function serveVS(isShared,run,onState=()=>{}){
+export function serveVS(isShared,run,onState=()=>{},getRevision=()=>0){
  let active=false;const parent=window.opener;
  const receive=async e=>{
   const d=e.data;if(!parent||e.origin!==location.origin||e.source!==parent||d?.kind!=="soundspectra-vs-request"||typeof d.nonce!=="string"||!allowed.has(d.name))return;
   const reply=(ok,data,error)=>parent.postMessage({kind:"soundspectra-vs-result",nonce:d.nonce,ok,data,error},location.origin);
   if(!isShared()){reply(false,null,"Enable SHARE WITH AI in VS");return}
   if(active){reply(false,null,"VS analysis busy");return}
-  active=true;onState("COMPUTING");try{const data=await run(d.name,d.args??{});if(!isShared()){reply(false,null,"VS sharing disabled");return}if(JSON.stringify(data).length>48000)throw Error("VS result too large; request a smaller page");reply(true,data);onState("RESOLVED")}catch(e){reply(false,null,String(e.message).slice(0,200));onState("ERROR")}finally{active=false}
+  const revision=getRevision();active=true;onState("COMPUTING");try{const data=await run(d.name,d.args??{});if(!isShared()||getRevision()!==revision){reply(false,null,"VS sharing disabled");return}if(JSON.stringify(data).length>48000)throw Error("VS result too large; request a smaller page");reply(true,data);onState("RESOLVED")}catch(e){reply(false,null,String(e.message).slice(0,200));onState("ERROR")}finally{active=false}
  };window.addEventListener("message",receive);return ()=>window.removeEventListener("message",receive)
 }
