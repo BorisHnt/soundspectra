@@ -42,3 +42,16 @@ test("sound bank preserves temporal crops, provenance, PCM16 and ZIP CRC",async(
  const zip=await api.buildSoundBank(source,{recording_id:"r",sample_rate_hz:100,...plan});const z=new DataView(await zip.arrayBuffer());assert.equal(z.getUint32(0,true),0x04034b50);assert.equal(z.getUint32(z.byteLength-22,true),0x06054b50);assert.equal(z.getUint16(z.byteLength-12,true),4);
  assert.throws(()=>api.planClips(anns,source,{annotation_ids:["missing"]}),/Unknown/);
 });
+
+test("complete trip archive preserves original bytes and negative audio-relative sensor timestamps",async()=>{
+ const api=new Function(fs.readFileSync("sound-bank.js","utf8").replace(/^export /gm,"")+";return {buildTripArchive}")();
+ const audio=Object.assign(new Blob([Uint8Array.of(9,8,7,6)]),{name:"B1.m4a"}),sensorFile=new Blob([Uint8Array.of(80,75,3,4,0,9)]);
+ const source={sampleRate:100,length:200,read:async(start,count)=>new Float32Array(count)};
+ const manifest={recording_id:"r",trip_name:"B1-Castelane-Luminy",sample_rate_hz:100,clips:[],skipped:[]};
+ const session={annotations:[{id:"a",type:"time_marker",time_s:.5,label:"test",source:"human"}]};
+ const sensor={offset:-4,scale:1,events:[{id:"s",kind:"arrival",start_s:1,source:"human"}],notes:"notes",data:{id:"sd",positions:[],channels:[{id:"pressure",times:Float64Array.of(1,2),values:Float32Array.of(991,992)}]}};
+ const {blob,meta}=await api.buildTripArchive({source,manifest,originalAudio:audio,originalSensor:{file:sensorFile,name:"MUCA.zip"},session,sensor});
+ const bytes=new Uint8Array(await blob.arrayBuffer()),view=new DataView(bytes.buffer),files=new Map();let p=0;while(view.getUint32(p,true)===0x04034b50){const n=view.getUint16(p+26,true),size=view.getUint32(p+18,true),name=new TextDecoder().decode(bytes.slice(p+30,p+30+n));files.set(name,bytes.slice(p+30+n,p+30+n+size));p+=30+n+size}
+ assert.deepEqual([...files.get("originals/audio/B1.m4a")],[9,8,7,6]);assert.deepEqual([...files.get("originals/muca/MUCA.zip")],[80,75,3,4,0,9]);assert.equal(meta.sensor_original_missing,false);assert.ok(files.has("SoundBank.zip"));assert.ok(files.has("report.md"));assert.equal(JSON.parse(new TextDecoder().decode(files.get("sensordata/session.json"))).events[0].audio_start_s,-3);
+ const missing=await api.buildTripArchive({source,manifest,originalAudio:audio,session,sensor});assert.equal(missing.meta.sensor_original_missing,true);
+});
