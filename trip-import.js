@@ -17,13 +17,13 @@ async function indexZip(file){
  return {has:name=>names.has(name),async blob(name){const x=names.get(name);require(x,"Missing archive file: "+name);require(!(x.flags&1)&&x.method===0&&x.length===x.compressed&&x.loc+30<=offset,"Only original SoundSpectra STORE ZIP exports are supported");const h=new DataView(await file.slice(x.loc,x.loc+30).arrayBuffer());require(h.getUint32(0,true)===0x04034b50&&h.getUint16(8,true)===0,"Invalid ZIP local header");const nl=h.getUint16(26,true),xl=h.getUint16(28,true),start=x.loc+30+nl+xl;require(start+x.length<=offset,"Invalid ZIP payload bounds");require(dec.decode(await file.slice(x.loc+30,x.loc+30+nl).arrayBuffer())===name,"ZIP path mismatch");const b=file.slice(start,start+x.length);require(await crc(b)===x.checksum,"ZIP checksum mismatch: "+name);return b},async json(name){require(names.get(name)?.length<=MAX_JSON,"Missing or oversized JSON: "+name);return JSON.parse(await(await this.blob(name)).text())}};
 }
 function annotationsState(s,duration,nyquist){
- require(arr(s.annotations,1032),"Invalid annotations");const markers=[],shapes=[],ids=new Set();
+ require(arr(s.annotations,1256),"Invalid annotations");const markers=[],shapes=[],ids=new Set();
  const point=p=>{require(object(p)&&finite(p.t)&&p.t>=0&&p.t<=duration&&finite(p.f)&&p.f>=0&&p.f<=nyquist,"Invalid annotation point");return {t:p.t,f:p.f}};
  for(const a of s.annotations){require(uuid(a.id)&&!ids.has(a.id)&&["human","ai"].includes(a.source)&&txt(a.label??"",100),"Invalid annotation identity");ids.add(a.id);const base={id:a.id,type:a.type,source:a.source,label:a.label??"",...stylePatch(a)};
  if(a.type==="time_marker"){require(finite(a.time_s)&&a.time_s>=0&&a.time_s<=duration,"Invalid marker time");markers.push({...base,time:a.time_s});continue}
  require(["ADD","SUB","AND"].includes(a.operation)&&object(a.geometry),"Invalid selection");const g={...base,op:a.operation};
  if(["rectangle","interval","ellipse"].includes(a.type)){g.a=point(a.geometry.a);g.b=point(a.geometry.b)}else{require(["polygon","lasso","brush"].includes(a.type)&&arr(a.geometry.points,100000)&&a.geometry.points.length>0,"Invalid selection points");g.points=a.geometry.points.map(point);if(a.type==="brush"){require(finite(a.geometry.radius_t)&&a.geometry.radius_t>0&&finite(a.geometry.radius_f)&&a.geometry.radius_f>0,"Invalid brush radius");g.radius_t=a.geometry.radius_t;g.radius_f=a.geometry.radius_f}}shapes.push(g)}
- require(markers.length<=1000&&shapes.length<=32,"Annotation limits exceeded");return {markers,shapes,fft:s.audio.fft_size,measurement:s.measurement??null,workflow:s.workflow??null}
+ require(markers.length<=1000&&shapes.length<=256,"Annotation limits exceeded");return {markers,shapes,fft:s.audio.fft_size,measurement:s.measurement??null,workflow:s.workflow??null}
 }
 async function restoreSensors(z){
  const s=await z.json("sensordata/session.json");require(uuid(s.id)&&finite(s.origin_s)&&finite(s.duration_s)&&s.duration_s>=0&&["monotonic","utc","relative"].includes(s.clock)&&s.event_clock==="sensor"&&finite(s.offset)&&Math.abs(s.offset)<=86400&&finite(s.scale)&&s.scale>=.1&&s.scale<=10,"Invalid sensor clock");
