@@ -1,13 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.17.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.18.0", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, REMEMBER_TTL=30*24*60*60*1000, ACCESS_TTL=15*60*1000, TRUSTED_EXPIRES=253402300799000, CODE_TTL=120000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
 const cors={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type, MCP-Protocol-Version","Vary":"Origin"};
 function json(data,status=200,extra={}){return Response.json(data,{status,headers:{...base,...extra}})}
 const SCOPE="spectra:read", WRITE_SCOPE="spectra:write";
-const writeNames=new Set(["create_marker","create_mask","update_annotation","delete_annotation","create_annotations_batch","create_sensor_event","delete_sensor_event","export_sound_bank"]);
+const writeNames=new Set(["create_marker","create_mask","update_annotation","delete_annotation","create_annotations_batch","create_sensor_event","delete_sensor_event","export_sound_bank","export_complete_trip"]);
 const parseScopes=s=>typeof s==="string"?[...new Set(s.trim().split(/ +/).filter(Boolean))]:[];
 const validScopes=s=>s==null||typeof s==="string"&&parseScopes(s).every(x=>[SCOPE,WRITE_SCOPE,"offline_access"].includes(x));
 const grantedScopes=(requested,mode)=>[SCOPE,...(mode==="auto"&&parseScopes(requested).includes(WRITE_SCOPE)?[WRITE_SCOPE]:[]),...(parseScopes(requested).includes("offline_access")?["offline_access"]:[])].join(" ");
@@ -36,6 +36,7 @@ const tools=[
  tool("get_sound_bank_manifest","Read a paginated clip manifest for the active recording, including provenance and temporal/frequency bounds. No audio bytes. ADD selections use their temporal bounds; point markers use ± marker_radius_s (default 1).",objectSchema({...bankOptions,offset:{type:"integer",minimum:0,maximum:1000},limit:{type:"integer",minimum:1,maximum:40}})),
  tool("export_sound_bank","Request a ZIP download on the paired computer: PCM16 mono WAV clips, manifest.json and report.md. Requires the existing AI AUTO authorization. Does not transfer files to the MCP client. Poll get_sound_bank_status for completion.",objectSchema(bankOptions,["expected_recording_id"]),true),
  tool("get_sound_bank_report","Read a paginated Markdown report of exportable clips, with provenance, timings and filenames generated from annotation labels. No audio bytes.",objectSchema({...bankOptions,offset:{type:"integer",minimum:0,maximum:1000},limit:{type:"integer",minimum:1,maximum:40}})),
+ tool("export_complete_trip","Request a complete local trip ZIP download: original audio and original imported MUCA file if retained, all annotation geometries and sensor events, alignment, decoded sensor data, GPS and GTFS context, report and SoundBank. Uses existing AI AUTO. No binary transfer to MCP. Poll get_sound_bank_status; sensor_original_missing flags older imports.",objectSchema({expected_recording_id:idSchema,marker_radius_s:numeric(.05,10)},["expected_recording_id"]),true),
  tool("get_sound_bank_status","Read current local ZIP export status. download_requested means the browser initiated the download; not confirmation of disk write."),
  tool("get_geo_info","Check whether GPS coordinates are separately authorized for the current SensorData dataset."),
  tool("read_geo_positions","Read up to 240 GPS fixes, including outside audio coverage. clock=sensor uses native dataset seconds; default audio allows negative times. Separate GPS authorization required.",objectSchema({start_s:sensorTime,end_s:sensorTime,clock:sensorClock,limit:{type:"integer",minimum:1,maximum:240}},["start_s","end_s"])),
@@ -98,7 +99,7 @@ function batchArgs(name,a){
  return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
 }
 function argsValid(name,a){
- if(["get_sound_bank_manifest","get_sound_bank_report","export_sound_bank"].includes(name))return validSchema(a,tools.find(t=>t.name===name).inputSchema);
+ if(["get_sound_bank_manifest","get_sound_bank_report","export_sound_bank","export_complete_trip"].includes(name))return validSchema(a,tools.find(t=>t.name===name).inputSchema);
  if(sensorNames.has(name)){const schema=tools.find(t=>t.name===name).inputSchema;if(!validSchema(a,schema))return false;if(name==="inspect_sensor_window"||name==="read_sensor_samples"||name==="read_geo_positions")return a.end_s>a.start_s;if(name==="create_sensor_event")return a.end_s===undefined||a.end_s>=a.start_s;return true}
  if(writeNames.has(name)&&a&&Object.hasOwn(a,"expected_recording_id")){if(typeof a.expected_recording_id!=="string"||!/^[0-9a-fA-F-]{36}$/.test(a.expected_recording_id))return false;const {expected_recording_id,...rest}=a;a=rest}
  if(name==="manage_workflow"){
