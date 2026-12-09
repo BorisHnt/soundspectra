@@ -1,5 +1,5 @@
 // Direct opener-to-VS messaging. No broadcast of private archive results.
-export const VS_NAMES=Object.freeze(["vs_get_sessions","vs_list_annotations","vs_list_stops","vs_compare_channels","vs_compare_events","vs_inspect_clip","vs_compare_stations","vs_get_morph"]);
+export const VS_NAMES=Object.freeze(["vs_get_sessions","vs_list_annotations","vs_list_stops","vs_compare_channels","vs_compare_events","vs_inspect_clip","vs_compare_stations","vs_get_morph","vs_read_morph_segments","vs_read_geo_positions"]);
 const allowed=new Set(VS_NAMES);
 export async function requestVS(target,name,args){
  if(!allowed.has(name))throw Error("Unknown VS tool");
