@@ -13,6 +13,7 @@ for(const [width,height] of [[2560,1080],[1920,1080],[1721,864],[1600,1000],[144
  await page.goto("http://127.0.0.1:"+server.address().port+"/",{waitUntil:"domcontentloaded"});
  await page.waitForFunction(()=>document.querySelectorAll("#tools button").length===9&&!document.querySelector("#import").disabled);
  await page.evaluate(()=>document.fonts.ready);
+ const navButtons=await page.locator(".header nav button").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,left:r.left,right:r.right,width:r.width,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth}}));assert.equal(navButtons.length,4);for(const b of navButtons){assert.ok(Math.abs(b.top-navButtons[0].top)<1,"All header buttons must share one row");assert.ok(b.width>0&&b.scrollWidth<=b.clientWidth+1,"Header button text must fit")}
  assert.ok(await page.locator("#sensorRack").isVisible(),"SensorData must be visible by default");await page.locator("#sensorRackToggle").click();
  assert.equal(await page.locator("#meters,.meter,#lamp-GPU").count(),0,"Unused hardware indicators must be removed");
  assert.ok(await page.locator("#auxiliaryBay").isVisible(),"Workflow display must remain visible");
