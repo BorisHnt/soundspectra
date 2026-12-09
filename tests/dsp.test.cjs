@@ -87,3 +87,17 @@ test("VS detects station approaches independently, prefers later stops and prese
  const c=detectStops(p,stops,[],-10,1,{preferLater:false});assert.equal(c[0].status,"GPS candidate");assert.equal(c[0].audio_start_s,-10);
  assert.equal(detectStops([point(0,5,0),point(20,5,0)],stops,[],0,1).length,0);
 });
+
+test("VS morph generates eight strictly intermediate, labeled variants and preserves missing samples",()=>{
+ const {morphTrips}=new Function(fs.readFileSync("vs/morph.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"")+";return {morphTrips}")();
+ const make=(id,dwell,move,speed)=>({id,label:id,episodes:[{station:"A",distance_m:3,status:"GPS candidate",start_s:0,end_s:dwell-2,resume_s:dwell},{station:"B",distance_m:4,status:"GPS candidate",start_s:dwell+move,end_s:dwell+move+4,resume_s:null}],sensor:{positions:Array.from({length:(dwell+move)/2+1},(_,i)=>({t_s:i*2,speed_m_s:i*2<dwell?0:speed}))}});
+ const a=make("a",10,20,4),b=make("b",20,40,8),m=morphTrips(a,b);assert.equal(m.variants.length,8);assert.equal(m.synthetic,true);assert.deepEqual(m.matched_stations,["A","B"]);assert.ok(Math.abs(m.variants[0].duration_s-(30+30/9))<1e-8);assert.equal(m.variants[0].segments[0].speed_m_s.length,64);assert.ok(m.variants.every(v=>v.synthetic&&v.weight>0&&v.weight<1));assert.throws(()=>morphTrips(a,a),/distinct/);assert.throws(()=>morphTrips(a,b,17),/1–16/);
+ b.sensor.positions=b.sensor.positions.filter(p=>p.t_s<26||p.t_s>40);assert.ok(morphTrips(a,b).variants[0].segments[0].speed_m_s.includes(null));
+});
+test("VS tools separate human and AI and paginate without transferring raw audio",async()=>{
+ const median=xs=>xs.length?[...xs].sort((a,b)=>a-b)[Math.floor(xs.length/2)]:null;
+ const {createVSTools}=new Function("median",fs.readFileSync("vs/tools.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"")+";return {createVSTools}")(median);
+ const trips=[{id:"rec",label:"test",annotations:[{id:"h",kind:"Door opening",source:"human",start_s:1,end_s:2},{id:"a",kind:"Door opening",source:"ai",start_s:3,end_s:5}],clips:[],channels:[],episodes:[]}];
+ const run=createVSTools(trips,{inspectClip:()=>{},getMorph:()=>null,getSettings:()=>({})});
+ const info=await run("vs_get_sessions");assert.equal(info.raw_audio_access,false);assert.equal(info.archives[0].annotation_count,2);const list=await run("vs_list_annotations",{recording_id:"rec",limit:1});assert.equal(list.next_offset,1);assert.equal(list.rows[0].id,"h");const human=await run("vs_compare_events",{source:"human"});assert.equal(human.archives[0].groups[0].count,1);assert.equal((await run("vs_get_morph")).available,false);await assert.rejects(run("vs_inspect_clip",{recording_id:"rec",annotation_id:"h"}),/No exported clip/);
+});
