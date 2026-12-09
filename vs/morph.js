@@ -1,5 +1,4 @@
 // Experimental morphing of speed features between common station landmarks.
-import {median} from "./compare.js";
 const norm=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
 function anchors(t){const list=t.episodes.filter(e=>e.station&&e.distance_m<=50&&e.status!=="Approach probable"&&e.status!=="Other probable"&&e.status!=="Uncertain"),out=[];for(const e of list){const k=norm(e.station),prev=out.at(-1);if(prev&&prev.key===k&&e.start_s-prev.end_s<120){if(!prev.human&&(e.human||e.candidate||e.distance_m<prev.distance_m))out[out.length-1]={...e,key:k};continue}out.push({...e,key:k})}return out.slice(0,200)}
 function align(a,b){const n=a.length,m=b.length,d=Array.from({length:n+1},()=>new Uint16Array(m+1));for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)d[i][j]=a[i].key===b[j].key?1+d[i+1][j+1]:Math.max(d[i+1][j],d[i][j+1]);const out=[];for(let i=0,j=0;i<n&&j<m;){if(a[i].key===b[j].key){out.push([a[i++],b[j++]]);continue}if(d[i+1][j]>=d[i][j+1])i++;else j++}return out}
