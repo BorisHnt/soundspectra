@@ -35,6 +35,7 @@ const bankOptions={expected_recording_id:idSchema,annotation_ids:{type:"array",m
 const tools=[
  tool("get_sound_bank_manifest","Read a paginated clip manifest for the active recording, including provenance and temporal/frequency bounds. No audio bytes. ADD selections use their temporal bounds; point markers use ± marker_radius_s (default 1).",objectSchema({...bankOptions,offset:{type:"integer",minimum:0,maximum:1000},limit:{type:"integer",minimum:1,maximum:40}})),
  tool("export_sound_bank","Request a ZIP download on the paired computer: PCM16 mono WAV clips, manifest.json and report.md. Requires explicit ALLOW AI ZIP EXPORT in browser and AUTO. Does not transfer files to the MCP client. Poll get_sound_bank_status for completion.",objectSchema(bankOptions,["expected_recording_id"]),true),
+ tool("get_sound_bank_report","Read a paginated Markdown report of exportable clips, with provenance, timings and filenames generated from annotation labels. No audio bytes.",objectSchema({...bankOptions,offset:{type:"integer",minimum:0,maximum:1000},limit:{type:"integer",minimum:1,maximum:40}})),
  tool("get_sound_bank_status","Read current local ZIP export status. download_requested means the browser initiated the download; not confirmation of disk write."),
  tool("get_geo_info","Check whether GPS coordinates are separately authorized for the current SensorData dataset."),
  tool("read_geo_positions","Read up to 240 GPS fixes, including outside audio coverage. clock=sensor uses native dataset seconds; default audio allows negative times. Separate GPS authorization required.",objectSchema({start_s:sensorTime,end_s:sensorTime,clock:sensorClock,limit:{type:"integer",minimum:1,maximum:240}},["start_s","end_s"])),
@@ -97,7 +98,7 @@ function batchArgs(name,a){
  return !(a.min_duration_s!==undefined&&a.max_duration_s!==undefined&&a.max_duration_s<a.min_duration_s)&&!(a.min_bands!==undefined&&a.frequencies_hz&&a.min_bands>a.frequencies_hz.length);
 }
 function argsValid(name,a){
- if(["get_sound_bank_manifest","export_sound_bank"].includes(name))return validSchema(a,tools.find(t=>t.name===name).inputSchema);
+ if(["get_sound_bank_manifest","get_sound_bank_report","export_sound_bank"].includes(name))return validSchema(a,tools.find(t=>t.name===name).inputSchema);
  if(sensorNames.has(name)){const schema=tools.find(t=>t.name===name).inputSchema;if(!validSchema(a,schema))return false;if(name==="inspect_sensor_window"||name==="read_sensor_samples"||name==="read_geo_positions")return a.end_s>a.start_s;if(name==="create_sensor_event")return a.end_s===undefined||a.end_s>=a.start_s;return true}
  if(writeNames.has(name)&&a&&Object.hasOwn(a,"expected_recording_id")){if(typeof a.expected_recording_id!=="string"||!/^[0-9a-fA-F-]{36}$/.test(a.expected_recording_id))return false;const {expected_recording_id,...rest}=a;a=rest}
  if(name==="manage_workflow"){
