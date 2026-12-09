@@ -55,3 +55,17 @@ test("complete trip archive preserves original bytes and negative audio-relative
  assert.deepEqual([...files.get("originals/audio/B1.m4a")],[9,8,7,6]);assert.deepEqual([...files.get("originals/muca/MUCA.zip")],[80,75,3,4,0,9]);assert.equal(meta.sensor_original_missing,false);assert.ok(files.has("SoundBank.zip"));assert.ok(files.has("report.md"));assert.equal(JSON.parse(new TextDecoder().decode(files.get("sensordata/session.json"))).events[0].audio_start_s,-3);
  const missing=await api.buildTripArchive({source,manifest,originalAudio:audio,session,sensor});assert.equal(missing.meta.sensor_original_missing,true);
 });
+
+test("MCP alignment persists native clock mapping, rejects stale writes and preserves events",async()=>{
+ const Rack=new Function(fs.readFileSync("sensor-rack.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"").replaceAll("import.meta.url",JSON.stringify("file:///sensor-rack.js"))+";return SensorRack")();
+ let authorized=true,saved;const event={id:"e",start_s:7,end_s:8,source:"human"};
+ const rack=Object.assign(Object.create(Rack.prototype),{id:"rec",data:{id:"sd",duration_s:20},offset:0,scale:1,events:[event],generation:0,pending:false,drag:null,visible:new Set(),geo:{stops:[],route:"",excluded:new Set(),refresh(){}},host:{recordingId:()=>"rec",duration:()=>10,autoAuthorized:()=>authorized,save:async(id,s)=>{saved=structuredClone(s)},redraw(){}},renderAlignment(){},schedule(){},status(){}});
+ const args={expected_recording_id:"rec",expected_sensor_dataset_id:"sd",expected_audio_shift_s:0,expected_audio_scale:1,audio_shift_s:4,audio_scale:1.02};
+ const out=await rack.remote("set_sensor_alignment",args,"auto");assert.equal(out.saved,true);assert.equal(out.previous.audio_shift_s,0);assert.equal(out.audio_shift_s,4);assert.equal(out.audio_scale,1.02);assert.equal(saved.offset,-4);assert.equal(saved.scale,1.02);assert.deepEqual(saved.events,[event]);assert.equal(rack.events[0],event);assert.equal(rack.toSensor(0),4);assert.ok(Math.abs(rack.toAudio(7)-3/1.02)<1e-10);
+ await assert.rejects(rack.remote("set_sensor_alignment",args,"auto"),/Alignment changed/);
+ const current={...args,expected_audio_shift_s:4,expected_audio_scale:1.02};
+ assert.equal((await rack.remote("set_sensor_alignment",current,"auto")).changed,false);
+ await assert.rejects(rack.remote("set_sensor_alignment",{...current,audio_shift_s:25},"auto"),/overlap/);
+ await assert.rejects(rack.remote("set_sensor_alignment",{...current,expected_sensor_dataset_id:"wrong"},"auto"),/matching/);
+ authorized=false;assert.throws(()=>rack.remote("set_sensor_alignment",current,"auto"),/not authorized/);
+});
