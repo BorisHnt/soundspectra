@@ -6,11 +6,11 @@ const MAX=1024*1024*1024,MAX_JSON=128*1024*1024,uuid=s=>typeof s==="string"&&/^[
 const require=(v,m)=>{if(!v)throw Error(m)},finite=Number.isFinite,arr=(v,n)=>Array.isArray(v)&&v.length<=n,txt=(v,n)=>typeof v==="string"&&v.length<=n,object=v=>v&&typeof v==="object"&&!Array.isArray(v);
 const table=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
 async function crc(blob){let c=0xffffffff;for(let i=0;i<blob.size;i+=1048576){for(const b of new Uint8Array(await blob.slice(i,i+1048576).arrayBuffer()))c=table[(c^b)&255]^(c>>>8);await new Promise(r=>setTimeout(r,0))}return(c^0xffffffff)>>>0}
-async function indexZip(file){
+export async function indexZip(file){
  require(file.size>=22&&file.size<=MAX,"CompleteTrip ZIP size limit: 1 GiB");
  const tail=new DataView(await file.slice(Math.max(0,file.size-65557)).arrayBuffer());let e=-1;for(let p=tail.byteLength-22;p>=0;p--)if(tail.getUint32(p,true)===0x06054b50&&p+22+tail.getUint16(p+20,true)===tail.byteLength){e=p;break}
  require(e>=0&&!tail.getUint16(e+4,true)&&!tail.getUint16(e+6,true),"Invalid ZIP directory");
- const count=tail.getUint16(e+10,true),size=tail.getUint32(e+12,true),offset=tail.getUint32(e+16,true);require(count<=512&&tail.getUint16(e+8,true)===count&&size<=1048576&&offset+size===file.size-tail.byteLength+e,"ZIP directory bounds or ZIP64");
+ const count=tail.getUint16(e+10,true),size=tail.getUint32(e+12,true),offset=tail.getUint32(e+16,true);require(count<=2048&&tail.getUint16(e+8,true)===count&&size<=1048576&&offset+size===file.size-tail.byteLength+e,"ZIP directory bounds or ZIP64");
  const d=new DataView(await file.slice(offset,offset+size).arrayBuffer()),names=new Map(),dec=new TextDecoder();let p=0;
  for(let i=0;i<count;i++){require(p+46<=size&&d.getUint32(p,true)===0x02014b50,"Invalid ZIP entry");const flags=d.getUint16(p+8,true),method=d.getUint16(p+10,true),checksum=d.getUint32(p+16,true),compressed=d.getUint32(p+20,true),length=d.getUint32(p+24,true),nl=d.getUint16(p+28,true),xl=d.getUint16(p+30,true),cl=d.getUint16(p+32,true),loc=d.getUint32(p+42,true);require(p+46+nl+xl+cl<=size,"Invalid ZIP entry length");const name=dec.decode(new Uint8Array(d.buffer,p+46,nl));require(name&&!name.startsWith("/")&&!name.includes("\\")&&!name.split("/").some(x=>x===".."||x==="."||!x)&&!names.has(name),"Unsafe or duplicate ZIP path");names.set(name,{flags,method,checksum,compressed,length,loc});p+=46+nl+xl+cl}
  require(p===size,"Unexpected ZIP directory bytes");
