@@ -32,3 +32,13 @@ test("SensorData remote clocks support both sides of audio and protect native bo
  assert.throws(()=>read("read_geo_positions",{clock:"sensor",start_s:-1,end_s:1}),/bounds/);
  rack.geo.share=false;assert.throws(()=>read("read_geo_positions",{start_s:-4,end_s:-1}),/authorization/);
 });
+
+test("sound bank preserves temporal crops, provenance, PCM16 and ZIP CRC",async()=>{
+ const api=new Function(fs.readFileSync("sound-bank.js","utf8").replace(/^export /gm,"")+";return {planClips,encodeClip,crc32,zipStored,buildSoundBank}")();
+ const source={sampleRate:100,length:200,read:async(start,count)=>Float32Array.from({length:count},(_,i)=>(start+i)/200)};
+ const anns=[{id:"a",type:"rectangle",operation:"ADD",start_s:.25,end_s:.5,label:"Bip Porte",category:"door_chime",source:"human",frequency_min_hz:10,frequency_max_hz:20},{id:"b",type:"time_marker",time_s:.2,label:"start",source:"ai"},{id:"c",type:"rectangle",operation:"SUB",start_s:0,end_s:1}];
+ const plan=api.planClips(anns,source,{marker_radius_s:.5});assert.equal(plan.clips.length,2);assert.equal(plan.skipped.length,1);assert.equal(plan.clips[0].source,"human");assert.equal(plan.clips[1].start_s,0);assert.equal(plan.clips[1].end_s,.7);
+ const wav=await api.encodeClip(source,plan.clips[0]);const v=new DataView(wav.buffer);assert.equal(v.getUint32(24,true),100);assert.equal(v.getUint32(40,true),50);assert.equal(v.getInt16(44,true),4096);assert.equal(api.crc32(new TextEncoder().encode("123456789")),0xcbf43926);
+ const zip=await api.buildSoundBank(source,{recording_id:"r",sample_rate_hz:100,...plan});const z=new DataView(await zip.arrayBuffer());assert.equal(z.getUint32(0,true),0x04034b50);assert.equal(z.getUint32(z.byteLength-22,true),0x06054b50);assert.equal(z.getUint16(z.byteLength-12,true),4);
+ assert.throws(()=>api.planClips(anns,source,{annotation_ids:["missing"]}),/Unknown/);
+});
