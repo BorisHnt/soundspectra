@@ -1,6 +1,7 @@
 import {SensorRack} from "./sensor-rack.js";
+import {importCompleteTrip} from "./trip-import.js";
 import {planClips,buildSoundBank,buildTripArchive,reportMarkdown} from "./sound-bank.js";
-import {loadRecording,saveRecording,saveState,clearRecording,loadPair,savePair,clearPair,loadArchives,activateRecording,renameRecording,deleteArchivedRecording,loadSensorState,loadSensorOriginal,saveSensorState,clearSensorState} from "./session-cache.js";
+import {loadRecording,saveRecording,saveImportedTrip,saveState,clearRecording,loadPair,savePair,clearPair,loadArchives,activateRecording,renameRecording,deleteArchivedRecording,loadSensorState,loadSensorOriginal,saveSensorState,clearSensorState} from "./session-cache.js";
 import {bounds,contains,compileMask,maskBounds,summarizeFFT} from "./selection.js";
 import {openAudioSource,readWindows,waveformEnvelope} from "./audio-source.js";
 import {trace,inferFrequencies,templateFrom,scanTrace,matchTrace} from "./batch-analysis.js";
@@ -48,10 +49,10 @@ function cacheStatus(){const el=$("cacheStatus");if(el)el.textContent=cacheError
 function rememberState(){if(!recordingId||!cached||restoring||loading||resizeDrag)return;const id=recordingId,state={markers,shapes,selectedShape,measurement,workflow:workflow.checkpoint(),fft:Number($("fft").value),zoom,zoomCenter,zoomY,centerY,view,position:restorePosition||audio.currentTime,rate:audio.playbackRate};return saveState(id,structuredClone(state)).catch(e=>{cacheError="ANNOTATION SAVE FAILED / "+e.message;log(cacheError);cacheStatus()})}
 
 function analyze(){if(!buffer)return;cancelDetail();stopWorker();result=null;const source=buffer,id=serial;runFFT(source,Number($("fft").value),{onWorker:(w,cancel)=>{worker=w;cancelPreview=cancel;setTask("LOCAL FFT","WINDOW BATCHES / OVERVIEW",0)},onProgress:p=>{if(id===serial)setTask("LOCAL FFT","WINDOW BATCHES / OVERVIEW",p)}}).then(d=>{if(id!==serial)return;worker=null;cancelPreview=null;result=d;setTask("COMPLETE","LOCAL PREVIEW READY",1);draw();if(zoom>1)refreshDetail();log("FFT PREVIEW COMPLETE")}).catch(e=>{if(id!==serial)return;worker=null;cancelPreview=null;setTask("ERROR",e.message,0);log(e.message)})}
-async function installRecording(f,entry=null){
+async function installRecording(f,entry=null,preparedSource=null){
  resetSoundBank();
  await sensorRack.flush();const epoch=++importEpoch;cancelResize();stopWorker();cancelDetail();if(regionCancel)regionCancel();lamp("READ",true);audio.pause();
- const source=await openAudioSource(f);
+ const source=preparedSource||await openAudioSource(f);
  const id=entry?.id||crypto.randomUUID();let saved=!!entry;
  if(!entry){try{await saveRecording(id,f);saved=true;cacheError="";if(navigator.storage?.persist)void navigator.storage.persist().catch(()=>{})}catch(e){cacheError="CACHE FAILED / "+e.message;log(cacheError);if(pairing?.persistent&&!pairing.trusted)await endPair("CACHE UNAVAILABLE")}}
  tripLabel=entry?.label||String(f.name||entry?.name||"trip").replace(/\.[^.]+$/,"");
@@ -66,8 +67,22 @@ async function installRecording(f,entry=null){
  if(!entry&&pairing?.persistent){pairing.recordingId=id;if(pairing.trusted&&!saved)pairing.paused=true;try{await savePair(pairing)}catch{if(pairing.trusted){pairing.paused=true;log("LINK SAVE FAILED / SHARING PAUSED")}else await endPair("CACHE LINK SAVE FAILED")}}
 }
 audio.addEventListener("loadedmetadata",()=>{if(restorePosition>0&&Number.isFinite(audio.duration))audio.currentTime=Math.min(restorePosition,audio.duration);restorePosition=0});
-$("import").onclick=()=>$("audioFile").click();$("audioFile").onchange=async()=>{const f=$("audioFile").files[0];if(!f||loading||restoring)return;rememberState();loading=true;$("import").disabled=true;
- try{const prior=pairing||await loadPair().catch(()=>null);if(prior?.trusted&&!prior.revoked){if(!pairing)pairing=prior;const p=pairing;stopBridge();if(!p.paused&&!p.autoShare){p.autoShare=confirm("Keep this trusted link and share this and future imported recordings while connected? Cancel imports privately and pauses the link; you can resume without a new code.");p.paused=!p.autoShare}await savePair(p);try{await installRecording(f)}catch(e){p.paused=true;await savePair(p).catch(()=>{});pairUI(false);throw e}if(!p.paused&&cached)startResume(p);else pairUI(false)}else{if(prior||pairBusy){const keep=pairing&&!pairBusy&&!buffer&&confirm("Allow the currently paired MCP client to access this recording? Raw audio and filenames stay local.");if(!keep)await endPair("RECORDING CHANGED",prior)}await installRecording(f)}
+async function restoreTripFile(file){
+ log("COMPLETE TRIP / VALIDATING ARCHIVE");setTask("READING","VERIFYING COMPLETE TRIP",0);
+ const trip=await importCompleteTrip(file);const source=await openAudioSource(trip.audio);
+ if(source.sampleRate!==trip.audioInfo.sample_rate_hz||source.numberOfChannels!==trip.audioInfo.channels||Math.abs(source.duration-trip.audioInfo.duration_s)>.05)throw Error("Original audio does not match exported metadata");
+ await sensorRack.flush();
+ const p=pairing||await loadPair().catch(()=>null);
+ if(p?.trusted&&!p.revoked){pairing=p;stopBridge()}else if(p||pairBusy)await endPair("RECORDING CHANGED",p);
+ const outcome=await saveImportedTrip(trip);const entry=await loadRecording();
+ if(!entry||entry.id!==trip.id)throw Error("Restored cache identity mismatch");
+ const audioFile=entry.file instanceof File?entry.file:new File([entry.file],entry.name,{type:entry.file.type,lastModified:entry.lastModified});
+ await installRecording(audioFile,entry,outcome==="imported"?source:null);
+ if(pairing?.trusted&&!pairing.revoked){const p=pairing;p.recordingId=entry.id;if(!p.paused&&!p.autoShare)p.autoShare=true;try{await savePair(p)}catch(e){p.paused=true;log("LINK SAVE FAILED / SHARING PAUSED")}if(!p.paused&&cached)startResume(p);else pairUI(false)}
+ log(outcome==="imported"?"COMPLETE TRIP RESTORED / AUDIO + SENSORDATA + GEOTRACK":"TRIP ALREADY PRESENT / LOCAL VERSION RETAINED");
+}
+$("import").onclick=()=>$("audioFile").click();$("audioFile").onchange=async()=>{const f=$("audioFile").files[0];if(!f||loading||restoring)return;await rememberState();loading=true;$("import").disabled=true;
+ try{if(/\.zip$/i.test(f.name)){await restoreTripFile(f);return}const prior=pairing||await loadPair().catch(()=>null);if(prior?.trusted&&!prior.revoked){if(!pairing)pairing=prior;const p=pairing;stopBridge();if(!p.paused&&!p.autoShare){p.autoShare=confirm("Keep this trusted link and share this and future imported recordings while connected? Cancel imports privately and pauses the link; you can resume without a new code.");p.paused=!p.autoShare}await savePair(p);try{await installRecording(f)}catch(e){p.paused=true;await savePair(p).catch(()=>{});pairUI(false);throw e}if(!p.paused&&cached)startResume(p);else pairUI(false)}else{if(prior||pairBusy){const keep=pairing&&!pairBusy&&!buffer&&confirm("Allow the currently paired MCP client to access this recording? Raw audio and filenames stay local.");if(!keep)await endPair("RECORDING CHANGED",prior)}await installRecording(f)}
  }catch(e){log("IMPORT FAILED: "+e.message);setTask("ERROR","IMPORT FAILED / "+e.message,0)}finally{lamp("READ",false);loading=false;$("import").disabled=false;$("audioFile").value="";rememberState()}};
 $("fft").onchange=()=>{$("fftValue").textContent=$("fft").value;analyze();rememberState()};$("cancel").onclick=()=>{measureEpoch++;stopWorker();cancelDetail();if(regionCancel)regionCancel();setTask("CANCELED","LOCAL TASK STOPPED",0);log("ANALYSIS CANCELED")};
 function waveform(c,w,h,data,start=0,end=1,vertical=false){c.fillStyle="#0a1512";c.fillRect(0,0,w,h);if(!data)return;c.strokeStyle="#68c7bb";c.beginPath();const count=data.length/2;for(let x=0;x<w;x++){const k=Math.max(0,Math.min(count-1,Math.floor((start+(end-start)*x/w)*count)));const y=v=>vertical?(visibleY().end-(v+1)/2)/(visibleY().end-visibleY().start)*h:h*(.5-v*.46);c.moveTo(x,y(data[k*2+1]));c.lineTo(x,y(data[k*2]))}c.stroke()}
