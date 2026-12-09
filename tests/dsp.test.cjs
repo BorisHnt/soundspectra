@@ -101,3 +101,15 @@ test("VS tools separate human and AI and paginate without transferring raw audio
  const run=createVSTools(trips,{inspectClip:()=>{},getMorph:()=>null,getSettings:()=>({})});
  const info=await run("vs_get_sessions");assert.equal(info.raw_audio_access,false);assert.equal(info.archives[0].annotation_count,2);const list=await run("vs_list_annotations",{recording_id:"rec",limit:1});assert.equal(list.next_offset,1);assert.equal(list.rows[0].id,"h");const human=await run("vs_compare_events",{source:"human"});assert.equal(human.archives[0].groups[0].count,1);assert.equal((await run("vs_get_morph")).available,false);await assert.rejects(run("vs_inspect_clip",{recording_id:"rec",annotation_id:"h"}),/No exported clip/);
 });
+
+test("CompleteTrip restores MUCA buffered samples before session origin without shifting timestamps",async()=>{
+ const code=fs.readFileSync("trip-import.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"");
+ const restore=new Function("validEvent","stylePatch",code+";return restoreSensors")(()=>true,()=>({}));
+ const s={id:"12345678-1234-1234-1234-123456789abc",origin_s:706316.619122705,duration_s:1648.0738772950135,clock:"monotonic",time_reference:"health_tracker_session_start",event_clock:"sensor",offset:-115,scale:1,channels:[{id:"cell_signal",path:"sensordata/channels/00-cell.json",stride:1}],events:[],positions:[],geo_stops:[],geo_excluded:[],sample_count:3};
+ const channel={id:"cell_signal",name:"Cellular signal",unit:"dBm",stride:1,times:[-2.7151227049762383,0.12,1647.120877295034],values:[-90,-89,-85]};
+ const z={json:async p=>p==="sensordata/session.json"?s:channel};
+ const d=await restore(z);assert.deepEqual(Array.from(d.data.channels[0].times),channel.times);assert.equal(d.data.sample_count,3);assert.equal(d.offset,-115);
+ s.time_reference="first_sample";await assert.rejects(restore(z),/Invalid channel times: cell_signal at index 0/);
+ s.time_reference="health_tracker_session_start";channel.times=[-2.715,0.12,0.12];await assert.rejects(restore(z),/Invalid channel times: cell_signal at index 2/);
+ channel.times=[-86401,0.12,1];await assert.rejects(restore(z),/Invalid channel times/);
+});
