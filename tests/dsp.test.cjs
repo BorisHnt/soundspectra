@@ -89,9 +89,16 @@ test("VS detects station approaches independently, prefers later stops and prese
 });
 
 test("VS morph generates eight strictly intermediate, labeled variants and preserves missing samples",()=>{
- const {morphTrips}=new Function(fs.readFileSync("vs/morph.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"")+";return {morphTrips}")();
+ const load=(file,name)=>new Function(fs.readFileSync(file,"utf8").replace(/^export /gm,"")+";return "+name)();
+ const auditMorph=load("vs/morph-audit.js","auditMorph"),synthesizeSensors=load("vs/synthetic-sensors.js","synthesizeSensors");
+ const {morphTrips}=new Function("auditMorph","synthesizeSensors",fs.readFileSync("vs/morph.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"")+";return {morphTrips}")(auditMorph,synthesizeSensors);
  const make=(id,dwell,move,speed)=>({id,label:id,episodes:[{station:"A",distance_m:3,status:"GPS candidate",start_s:0,end_s:dwell-2,resume_s:dwell},{station:"B",distance_m:4,status:"GPS candidate",start_s:dwell+move,end_s:dwell+move+4,resume_s:null}],sensor:{positions:Array.from({length:(dwell+move)/2+1},(_,i)=>({t_s:i*2,speed_m_s:i*2<dwell?0:speed}))}});
- const a=make("a",10,20,4),b=make("b",20,40,8),m=morphTrips(a,b);assert.equal(m.variants.length,8);assert.equal(m.synthetic,true);assert.deepEqual(m.matched_stations,["A","B"]);assert.deepEqual(m.source_ranges,[{from:"A",to:"B",a_start_s:0,a_end_s:30,b_start_s:0,b_end_s:60}]);assert.ok(Math.abs(m.variants[0].duration_s-(30+30/9))<1e-8);assert.equal(m.variants[0].segments[0].speed_m_s.length,64);assert.ok(m.variants.every(v=>v.synthetic&&v.weight>0&&v.weight<1));assert.throws(()=>morphTrips(a,a),/distinct/);assert.throws(()=>morphTrips(a,b,17),/1–16/);
+ const a=make("a",10,20,4),b=make("b",20,40,8),m=morphTrips(a,b);assert.equal(m.variants.length,8);assert.equal(m.synthetic,true);assert.deepEqual(m.matched_stations,["A","B"]);assert.deepEqual(m.source_ranges,[{from:"A",to:"B",a_start_s:0,a_end_s:30,b_start_s:0,b_end_s:60,a_dwell_s:10,b_dwell_s:20}]);assert.ok(Math.abs(m.variants[0].duration_s-(30+30/9))<1e-8);assert.equal(m.variants[0].segments[0].speed_m_s.length,64);assert.ok(m.variants.every(v=>v.synthetic&&v.weight>0&&v.weight<1));assert.throws(()=>morphTrips(a,a),/distinct/);assert.throws(()=>morphTrips(a,b,17),/1–16/);
+ assert.equal(m.schema_version,3);assert.equal(m.variants[0].audit.status,"screened_not_validated");assert.ok(m.variants[0].segments[0].audit.flags.includes("low_geo_coverage"));
+ const channel=(value,end)=>({id:"gravity",unit:"m/s²",stride:3,times:Array.from({length:end+1},(_,i)=>i),values:Array.from({length:end+1},()=>[0,0,value]).flat()});
+ a.sensor.rawChannels=[channel(9,30)];b.sensor.rawChannels=[channel(10,60)];
+ for(const t of [a,b])for(const p of t.sensor.positions){p.lat=43;p.lon=5+p.t_s*.00001}
+ const v=morphTrips(a,b,1).variants[0],s=v.segments[0],c=s.sensor_channels[0];assert.equal(c.coverage,1);assert.deepEqual(c.values[0],[0,0,9.5]);assert.ok(c.times_s.length<=128);assert.equal(s.audit.geo_coverage,1);assert.equal(s.audit.mean_gravity_norm,9.5);assert.equal(v.audit.channels[0].coverage,1);
  b.sensor.positions=b.sensor.positions.filter(p=>p.t_s<26||p.t_s>40);assert.ok(morphTrips(a,b).variants[0].segments[0].speed_m_s.includes(null));
 });
 test("VS tools separate human and AI and paginate without transferring raw audio",async()=>{
