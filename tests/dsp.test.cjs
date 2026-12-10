@@ -91,7 +91,7 @@ test("VS detects station approaches independently, prefers later stops and prese
 test("VS morph generates eight strictly intermediate, labeled variants and preserves missing samples",()=>{
  const {morphTrips}=new Function(fs.readFileSync("vs/morph.js","utf8").replace(/^import .*$/gm,"").replace(/^export /gm,"")+";return {morphTrips}")();
  const make=(id,dwell,move,speed)=>({id,label:id,episodes:[{station:"A",distance_m:3,status:"GPS candidate",start_s:0,end_s:dwell-2,resume_s:dwell},{station:"B",distance_m:4,status:"GPS candidate",start_s:dwell+move,end_s:dwell+move+4,resume_s:null}],sensor:{positions:Array.from({length:(dwell+move)/2+1},(_,i)=>({t_s:i*2,speed_m_s:i*2<dwell?0:speed}))}});
- const a=make("a",10,20,4),b=make("b",20,40,8),m=morphTrips(a,b);assert.equal(m.variants.length,8);assert.equal(m.synthetic,true);assert.deepEqual(m.matched_stations,["A","B"]);assert.ok(Math.abs(m.variants[0].duration_s-(30+30/9))<1e-8);assert.equal(m.variants[0].segments[0].speed_m_s.length,64);assert.ok(m.variants.every(v=>v.synthetic&&v.weight>0&&v.weight<1));assert.throws(()=>morphTrips(a,a),/distinct/);assert.throws(()=>morphTrips(a,b,17),/1–16/);
+ const a=make("a",10,20,4),b=make("b",20,40,8),m=morphTrips(a,b);assert.equal(m.variants.length,8);assert.equal(m.synthetic,true);assert.deepEqual(m.matched_stations,["A","B"]);assert.deepEqual(m.source_ranges,[{from:"A",to:"B",a_start_s:0,a_end_s:30,b_start_s:0,b_end_s:60}]);assert.ok(Math.abs(m.variants[0].duration_s-(30+30/9))<1e-8);assert.equal(m.variants[0].segments[0].speed_m_s.length,64);assert.ok(m.variants.every(v=>v.synthetic&&v.weight>0&&v.weight<1));assert.throws(()=>morphTrips(a,a),/distinct/);assert.throws(()=>morphTrips(a,b,17),/1–16/);
  b.sensor.positions=b.sensor.positions.filter(p=>p.t_s<26||p.t_s>40);assert.ok(morphTrips(a,b).variants[0].segments[0].speed_m_s.includes(null));
 });
 test("VS tools separate human and AI and paginate without transferring raw audio",async()=>{
@@ -112,4 +112,16 @@ test("CompleteTrip restores MUCA buffered samples before session origin without 
  s.time_reference="first_sample";await assert.rejects(restore(z),/Invalid channel times: cell_signal at index 0/);
  s.time_reference="health_tracker_session_start";channel.times=[-2.715,0.12,0.12];await assert.rejects(restore(z),/Invalid channel times: cell_signal at index 2/);
  channel.times=[-86401,0.12,1];await assert.rejects(restore(z),/Invalid channel times/);
+});
+
+test("VS waterfall keeps originals at endpoints, preserves source gaps and scales to display pixel density",()=>{
+ const src=fs.readFileSync("vs/app.js","utf8"),code=src.slice(src.indexOf("function sourceMorphRow("),src.indexOf('$("morphSpacing").oninput'));
+ const morph={parents:[{id:"a"},{id:"b"}],source_ranges:[{a_start_s:0,a_end_s:20,b_start_s:0,b_end_s:20}],variants:[{id:"morph-1",weight:.5,duration_s:20,segments:[{start_s:0,dwell_s:4,moving_s:16,speed_m_s:[2,null,4]}]}]};
+ const trip=id=>({id,label:id,sensor:{duration:30,positions:[{t_s:0,speed_m_s:0},{t_s:2,speed_m_s:1},{t_s:12,speed_m_s:3},{t_s:20,speed_m_s:2},{t_s:30,speed_m_s:0}]}});
+ const calls=[],ctx=new Proxy({},{get:(o,k)=>o[k]??((...args)=>{if(k==="fillText")calls.push(args[0])}),set:(o,k,v)=>(o[k]=v,true)});
+ const canvas={clientWidth:1000,style:{},dataset:{},getContext:()=>ctx},els={morphPlot:canvas,morphOriginalScope:{value:"matched"},morphSpacing:{value:"108"},morphPlotNote:{}};
+ const api=new Function("$","morph","trips","window","time","fmt",code+";return {sourceMorphRow,syntheticMorphRow,drawMorph}")(id=>els[id],morph,[trip("a"),trip("b")],{devicePixelRatio:2},String,(n,d)=>n.toFixed(d));
+ const row=api.sourceMorphRow(trip("a"),0,false);assert.equal(row.lines.length,3);assert.equal(row.lines[0][0][1],0);assert.equal(row.lines[2][0][0],1);assert.equal(api.syntheticMorphRow(morph.variants[0]).lines.length,3);
+ api.drawMorph();assert.equal(canvas.dataset.profileCount,"3");assert.equal(canvas.dataset.originalCount,"2");assert.equal(canvas.width,2000);assert.equal(canvas.height,2*(78+3*108));assert.ok(calls.includes("A / ORIGINAL"));assert.ok(calls.includes("B / ORIGINAL"));assert.ok(calls.includes("M01 / 50.0%"));
+ els.morphSpacing.value="144";api.drawMorph();assert.equal(canvas.style.height,(78+3*144)+"px");els.morphOriginalScope.value="full";api.drawMorph();assert.match(els.morphPlotNote.textContent,/complete native GNSS/);
 });
