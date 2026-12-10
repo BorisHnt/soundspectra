@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const NAME="SoundSpectraMCP", VERSION="0.22.0", ORIGIN="https://borishnt.github.io";
+const NAME="SoundSpectraMCP", VERSION="0.22.1", ORIGIN="https://borishnt.github.io";
 const TTL=20*60*1000, REMEMBER_TTL=30*24*60*60*1000, ACCESS_TTL=15*60*1000, TRUSTED_EXPIRES=253402300799000, CODE_TTL=120000, MAX_BODY=16384, MAX_RESULT=65536;
 const PROTOCOLS=["2025-11-25","2025-06-18","2025-03-26"];
 const base={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -239,11 +239,12 @@ export class BrowserSession extends DurableObject {
   if(u.pathname!=="/bridge"||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return json({error:"Not found"},404);
   const match=(req.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(x=>x.trim()).find(x=>x.startsWith("owner."));
   const p=tokenParts(match?.slice(6));
-  if(!p||!await this.auth(p.secret,"owner"))return json({error:"Unauthorized"},401);
+  if(!p||!await this.auth(p.secret,"owner")){console.warn("SS_BRIDGE_DO_AUTH_DENIED");return json({error:"Unauthorized"},401)}
+  console.info("SS_BRIDGE_DO_AUTH_OK");
   const existing=this.ctx.getWebSockets("browser").filter(s=>s.readyState===1);const state=await this.ctx.storage.get("session");if(existing.length&&!state?.trusted)return json({error:"Browser already connected"},409);if(existing.length){this.pending?.finish(toolError("Browser connection replaced; read the current recording before retrying."));for(const socket of existing)try{socket.close(4001,"Replaced by owner reconnect")}catch{}}
-  const [client,server]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(server,["browser"]);
+  try{const [client,server]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(server,["browser"]);console.info("SS_BRIDGE_DO_ACCEPTED");
   server.send(JSON.stringify({type:"ready"}));
-  return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"soundspectra-v1"}});
+  const response=new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"soundspectra-v1"}});console.info("SS_BRIDGE_DO_READY");return response}catch(e){console.error("SS_BRIDGE_DO_EXCEPTION",{kind:e?.name==="TypeError"?"TypeError":"Error"});return json({error:"Bridge initialization failed"},500)}
  }
  async executeTool(secret,name,args,privateLink=false){
   const mode=await this.clientMode(secret,privateLink);if(!mode)return {auth:false};const state=await this.ctx.storage.get("session");if(!state||!!state.trusted!==privateLink)return {auth:false};if((writeNames.has(name)||vsNames.has(name))&&mode!=="auto")return {auth:true,result:toolError("AUTO write permission required.")};
@@ -265,8 +266,8 @@ export class BrowserSession extends DurableObject {
   if(m.ok===true&&m.data&&typeof m.data==="object")this.pending.finish({content:[{type:"text",text:JSON.stringify(m.data)}]});
   else this.pending.finish(toolError(typeof m.error==="string"?m.error.slice(0,200):"Browser rejected request."));
  }
- webSocketClose(socket){if(this.pending?.socket===socket)this.pending.finish(toolError("Browser disconnected."));try{socket.close(1000,"Closed")}catch{}}
- webSocketError(socket){this.webSocketClose(socket)}
+ webSocketClose(socket,code,reason,wasClean){console.info("SS_BRIDGE_CLOSE",{code:Number.isInteger(code)?code:null,clean:!!wasClean});if(this.pending?.socket===socket)this.pending.finish(toolError("Browser disconnected."));try{socket.close(1000,"Closed")}catch{}}
+ webSocketError(socket){console.warn("SS_BRIDGE_SOCKET_ERROR");this.webSocketClose(socket)}
  async revoke(secret){const h=await hash(secret);const ok=await this.ctx.storage.transaction(async tx=>{const state=await tx.get("session");if(!state)return true;if(!equal(h,state.ownerHash))return false;await tx.delete("session");return true});if(!ok)return false;await this.expire();return true}
  async expire(){this.pending?.finish(toolError("Session revoked or expired."));for(const s of this.ctx.getWebSockets())try{s.close(1000,"Session ended")}catch{}await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm()}
  async alarm(){await this.expire()}
@@ -287,11 +288,12 @@ export default {async fetch(req,env){
   const stub=env.SESSIONS.getByName(id);if(!await stub.init(await hash(owner),await hash(client),expires,mode,trusted,b.consent==="trusted-auto-direct-v1"))return json({error:"Pairing failed"},503,cors);
   return json({session_id:id,owner_token:id+"."+owner,client_token:id+"."+client,expires_at:expires,persistent,mode,trusted,mcp_url:trusted?u.origin+"/private/"+id+"."+client+"/mcp":u.origin+"/mcp"},201,cors);
  }
- if(path==="/bridge"&&req.headers.get("Upgrade")?.toLowerCase()==="websocket"){
-  if(origin!==ORIGIN)return json({error:"Origin denied"},403);
+ if(path==="/bridge"){
+  const upgrade=req.headers.get("Upgrade")?.toLowerCase()==="websocket";console.info("SS_BRIDGE_REQUEST",{upgrade,origin_ok:origin===ORIGIN});if(!upgrade)return json({error:"Not found"},404);
+  if(origin!==ORIGIN){console.warn("SS_BRIDGE_ORIGIN_DENIED");return json({error:"Origin denied"},403)}
   const parts=(req.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(x=>x.trim());
-  const p=tokenParts(parts.find(x=>x.startsWith("owner."))?.slice(6));if(!p||!parts.includes("soundspectra-v1"))return json({error:"Unauthorized"},401);
-  return env.SESSIONS.getByName(p.id).fetch(req);
+  const p=tokenParts(parts.find(x=>x.startsWith("owner."))?.slice(6));if(!p||!parts.includes("soundspectra-v1")){console.warn("SS_BRIDGE_PROTOCOL_DENIED",{owner_format_ok:!!p,protocol_ok:parts.includes("soundspectra-v1")});return json({error:"Unauthorized"},401)}
+  try{const response=await env.SESSIONS.getByName(p.id).fetch(req);console.info("SS_BRIDGE_RESULT",{status:response.status});return response}catch(e){console.error("SS_BRIDGE_FORWARD_EXCEPTION",{kind:e?.name==="TypeError"?"TypeError":"Error"});return json({error:"Bridge unavailable"},502)}
  }
  if(path==="/trusted/owner"&&req.method==="POST"){if(origin!==ORIGIN)return json({error:"Origin denied"},403);const p=bearer(req);if(!p)return json({error:"Unauthorized"},401,cors);let b;try{b=await body(req)}catch{return json({error:"Invalid request"},400,cors)}if(!["status","generate","approve","deny","activate"].includes(b?.action))return json({error:"Invalid action"},400,cors);const rate=await env.MCP_LIMIT.limit({key:"trusted-owner:"+p.id});if(!rate.success)return json({error:"Rate limited"},429,cors);const r=await env.SESSIONS.getByName(p.id).trustedOwner(p.secret,b.action,b.request_id);return r?json(r,r.error?409:200,cors):json({error:"Unauthorized"},401,cors)}
  if(path==="/oauth/approve"&&req.method==="POST"){
