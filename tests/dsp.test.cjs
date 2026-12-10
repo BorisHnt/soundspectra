@@ -132,3 +132,16 @@ test("VS waterfall keeps originals at endpoints, preserves source gaps and scale
  api.drawMorph();assert.equal(canvas.dataset.profileCount,"3");assert.equal(canvas.dataset.originalCount,"2");assert.equal(canvas.width,2000);assert.equal(canvas.height,2*(78+3*108));assert.ok(calls.includes("A / ORIGINAL"));assert.ok(calls.includes("B / ORIGINAL"));assert.ok(calls.includes("M01 / 50.0%"));
  els.morphSpacing.value="144";api.drawMorph();assert.equal(canvas.style.height,(78+3*144)+"px");els.morphOriginalScope.value="full";api.drawMorph();assert.match(els.morphPlotNote.textContent,/complete native GNSS/);
 });
+
+test("VS multisensor waterfalls show native endpoints, signed axes, gaps and unmatched channels",()=>{
+ const code=fs.readFileSync("vs/sensor-waterfalls.js","utf8").replace(/^export /gm,"");
+ const {sensorSpecs,sensorRows,nativeSensorLines,syntheticSensorLines}=new Function(code+";return {sensorSpecs,sensorRows,nativeSensorLines,syntheticSensorLines}")();
+ const scalar={id:"pressure",name:"Pressure",unit:"hPa",stride:1,times:[0,1,2,10,11],values:[1010,1011,1012,1008,1009]};
+ const vector={id:"accel",name:"Acceleration",unit:"m/s²",stride:3,times:[0,1],values:[-3,4,0,3,-4,0]};
+ const a={label:"A",sensor:{duration:11,rawChannels:[scalar,vector]}},b={label:"B",sensor:{duration:11,rawChannels:[{...scalar,values:[1000,1001,1002,998,999]}]}};
+ const m={source_ranges:[{a_start_s:0,a_end_s:11,b_start_s:0,b_end_s:11}],variants:[{id:"morph-1",weight:.5,duration_s:11,segments:[{sensor_channels:[{id:"pressure",unit:"hPa",stride:1,times_s:[0,1,2,10,11],values:[[1005],[1006],null,[1003],[1004]]}]}]}]};
+ const specs=sensorSpecs(m,a,b),p=specs.find(x=>x.id==="pressure"),v=specs.find(x=>x.id==="accel");
+ const rows=sensorRows(m,a,b,p,"0",false);assert.equal(rows.length,3);assert.equal(rows[0].label,"A / ORIGINAL");assert.equal(rows[2].label,"B / ORIGINAL");assert.equal(rows[0].lines.length,2);assert.equal(rows[1].lines.length,2);assert.equal(rows[1].lines[0][0][1],1005);assert.equal(rows[2].lines[0][0][1],1000);
+ assert.deepEqual(nativeSensorLines(vector,[{start:0,end:1}],"0"),[[[0,-3],[1,3]]]);assert.deepEqual(nativeSensorLines(vector,[{start:0,end:1}],"magnitude"),[[[0,5],[1,5]]]);assert.equal(sensorRows(m,a,b,v,"0",true)[1].lines.length,0);assert.equal(sensorRows(m,a,b,v,"0",true)[2].lines.length,0);
+ const peak={...scalar,times:Array.from({length:4000},(_,i)=>i/4000),values:Array.from({length:4000},(_,i)=>i===1234?999:1)};assert.ok(nativeSensorLines(peak,[{start:0,end:1}],"0").flat().some(p=>p[1]===999));
+});

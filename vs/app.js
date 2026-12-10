@@ -1,6 +1,7 @@
 import {serveVS} from "../vs-bridge.js";
 import {createVSTools} from "./tools.js";
 import {morphTrips} from "./morph.js";
+import {createSensorWaterfalls} from "./sensor-waterfalls.js";
 import {PlasmaCore} from "../ai-core.js";
 import {importCompleteTrip,indexZip} from "../trip-import.js";
 import {openAudioSource,readWindows} from "../audio-source.js";
@@ -37,7 +38,8 @@ $("shareVS").onclick=()=>{if(!window.opener||window.opener.closed||!trips.length
 const settings=()=>({station_radius_m:Number($("radius").value),prefer_later:$("later").checked});
 const runVSTool=createVSTools(trips,{inspectClip:async(t,clip)=>{if(busy||measuring)throw Error("VS local analysis busy");const gen=generation;measuring=true;try{const result=await spectrum(t,clip);if(gen!==generation)throw Error("VS archives changed");return result}finally{measuring=false}},getMorph:()=>morph,getSettings:settings});
 serveVS(()=>shared&&!busy&&!!trips.length,runVSTool,state=>coreState(state,state!=="COMPUTING"),()=>shareRevision);
-function resetMorph(){morph=null;$("morphRows").replaceChildren();$("morphStatus").textContent="";$("exportMorph").disabled=true;const c=$("morphPlot");c.style.height="360px";delete c.dataset.profileCount;delete c.dataset.originalCount;delete c.dataset.pixelRatio;c.getContext("2d").setTransform(1,0,0,1,0,0);c.getContext("2d").clearRect(0,0,c.width,c.height)}
+const sensorWaterfalls=createSensorWaterfalls($("sensorMorphs"),()=>Number($("morphSpacing").value),()=>$("morphOriginalScope").value==="full");
+function resetMorph(){sensorWaterfalls.clear();morph=null;$("morphRows").replaceChildren();$("morphStatus").textContent="";$("exportMorph").disabled=true;const c=$("morphPlot");c.style.height="360px";delete c.dataset.profileCount;delete c.dataset.originalCount;delete c.dataset.pixelRatio;c.getContext("2d").setTransform(1,0,0,1,0,0);c.getContext("2d").clearRect(0,0,c.width,c.height)}
 function renderMorphSelectors(){const list=trips.filter(t=>t.sensor?.positions.length).map(t=>[t.id,t.label]);const a=$("morphA"),b=$("morphB"),av=a.value,bv=b.value;opts(a,list,av);opts(b,list,bv);if(a.value===b.value&&list.length>1)b.selectedIndex=1;$("generateMorph").disabled=list.length<2}
 // Keep measured source points separate from the synthetic profiles. Time is
 // normalized within the displayed source scope; gaps are never interpolated here.
@@ -76,9 +78,9 @@ function drawMorph(){
  });
  $("morphPlotNote").textContent=full?"Original A/B show complete native GNSS recordings; synthetic rows cover only common matched segments. Each row is normalized to its own displayed duration. Gaps remain visible.":"Original A/B show native GNSS samples in the same common station-to-station segments as the synthetic variants. Each row is normalized to its own displayed duration. Gaps remain visible; synthetic dwell is shown at zero speed.";
 }
-$("morphSpacing").oninput=()=>{$("morphSpacingValue").textContent=$("morphSpacing").value+" px";drawMorph()};
-$("morphOriginalScope").onchange=drawMorph;
+$("morphSpacing").oninput=()=>{$("morphSpacingValue").textContent=$("morphSpacing").value+" px";drawMorph();sensorWaterfalls.refresh()};
+$("morphOriginalScope").onchange=()=>{drawMorph();sensorWaterfalls.refresh()};
 let morphWidth=0;const morphObserver=new ResizeObserver(entries=>{const width=Math.round(entries[0].contentRect.width);if(width>0&&width!==morphWidth){morphWidth=width;drawMorph()}});morphObserver.observe($("morphPlot"));
-$("generateMorph").onclick=()=>{resetMorph();try{coreState("COMPUTING");const a=trips.find(t=>t.id===$("morphA").value),b=trips.find(t=>t.id===$("morphB").value);if(!a||!b)throw Error("Choose two source trips");morph=morphTrips(a,b,Number($("morphCount").value));drawMorph();table($("morphRows"),["Variant","B weight","Duration","Segments","Mean sample coverage","Sensor channels","Low coverage"],morph.variants.map(v=>[v.id,fmt(v.weight*100,1)+"%",fmt(v.duration_s)+" s",v.segments.length,fmt(100*v.segments.reduce((sum,s)=>sum+s.coverage,0)/v.segments.length,1)+"%",v.audit?.channels.length??0,v.audit?.low_coverage_channels.join(", ")||"—"]));$("morphStatus").textContent=morph.variants.length+" synthetic variants / "+morph.matched_stations.length+" ordered common stations. Not independent training or test observations.";$("exportMorph").disabled=false;coreState("RESOLVED",true)}catch(e){$("morphStatus").textContent=e.message;coreState("ERROR",true)}};
+$("generateMorph").onclick=()=>{resetMorph();try{coreState("COMPUTING");const a=trips.find(t=>t.id===$("morphA").value),b=trips.find(t=>t.id===$("morphB").value);if(!a||!b)throw Error("Choose two source trips");morph=morphTrips(a,b,Number($("morphCount").value));drawMorph();sensorWaterfalls.set(morph,a,b);table($("morphRows"),["Variant","B weight","Duration","Segments","Mean sample coverage","Sensor channels","Low coverage"],morph.variants.map(v=>[v.id,fmt(v.weight*100,1)+"%",fmt(v.duration_s)+" s",v.segments.length,fmt(100*v.segments.reduce((sum,s)=>sum+s.coverage,0)/v.segments.length,1)+"%",v.audit?.channels.length??0,v.audit?.low_coverage_channels.join(", ")||"—"]));$("morphStatus").textContent=morph.variants.length+" synthetic variants / "+morph.matched_stations.length+" ordered common stations. Not independent training or test observations.";$("exportMorph").disabled=false;coreState("RESOLVED",true)}catch(e){$("morphStatus").textContent=e.message;coreState("ERROR",true)}};
 for(const id of ["morphA","morphB","morphCount"])$(id).onchange=resetMorph;
 $("exportMorph").onclick=()=>{if(!morph)return;const url=URL.createObjectURL(new Blob([JSON.stringify(morph,null,2)],{type:"application/json"})),a=el("a");a.href=url;a.download="SoundSpectra-SYNTHETIC-morph.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};renderSharing();renderMorphSelectors();
